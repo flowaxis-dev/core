@@ -20,3 +20,5 @@ Keep signing offline, outside Feature and consumer code. Check two independent O
 Run the full Go and Python promotion suites for both HOM modes when changing simulated delivery. Keep the engine-neutral mock ledger separate from real plan execution.
 
 Read docs/custody.md before changing origin signing or transport. Keep origin and review signatures in separate namespaces. Never pass persistent keys to a PR. Test substitution, replay, expiry, concurrent claims and no-rebuild delivery.
+
+Keep the hosted custody exercise pinned twice as described in docs/custody.md. Review issuer code and caller separately. Permit only the public fixture. Never grant write or id-token permissions to this rehearsal.

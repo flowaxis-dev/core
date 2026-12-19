@@ -89,8 +89,12 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/review.yml
+  custody:
+    permissions:
+      contents: read
+    uses: flowaxis-dev/core/.github/workflows/custody.yml@201630e49504d6f69ced71eef0268fb9e1fabd17
   flowaxis-merge:
-    needs: [check, review, integration, delivery-simulation, release-simulation, main-simulation]
+    needs: [check, review, integration, delivery-simulation, release-simulation, main-simulation, custody]
     if: always()
     permissions: {}
     runs-on: ubuntu-24.04
@@ -102,7 +106,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os
-          expected = dict.fromkeys(["check","review","integration","delivery-simulation","release-simulation","main-simulation"], "success")
+          expected = dict.fromkeys(["check","review","integration","delivery-simulation","release-simulation","main-simulation","custody"], "success")
           if os.environ["GITHUB_BASE_REF"] == "main":
               expected["integration"] = "skipped"
           actual = {name: job["result"] for name, job in json.loads(os.environ["RESULTS"]).items()}

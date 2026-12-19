@@ -27,3 +27,11 @@ python -B -m integration.custody_run inspect aws-python "$work" --pin "$pin"
 ```
 
 Use aws-lambda for the Go ZIP and aws-ecs for an OCI tar. Supply the file SHA-256 for both. The library delivery check exercises Go and Python on one runner in separate processes. The private rehearsal also moves bundles between local directories. No GitHub artifact storage, AWS service, registry write or cross-run promotion permission is involved. A protected production issuer, independently authenticated control channel, durable retention and recovery policy remain unqualified.
+
+## Separate hosted runners
+
+The Library checks caller pins custody.yml by commit. Inside that workflow the checkout for build, issuer and receiver is bcca059d4ff11bad1f4a104dc4318689728e4196. The reviewed Python adapter packages only the public handler. The signed source and executor are that fixed Core revision, never the candidate. Compare the two pins against the reviewed files before accepting a caller change. Rotate the code pin first, then the workflow pin.
+
+The issuer accepts only the reviewed ZIP digest, the Core repository ID on both PR sides, the expected caller path, PR merge ref, target branch and hosted runner context. It executes no fixture tests or PR checkout. It generates a disposable key in a private temporary directory and exports only public material. The relay has no checkout or repository permissions. The receiver takes the full envelope digest, receipt and verification key directly from the issuer job, independently of the relayed bytes. It creates the content-addressed file exclusively, verifies the signature and current run and attempt, and checks the original package digest without rebuilding.
+
+This is a read-only inspection using bounded job outputs (16 KiB encoded per field). Anyone able to change the caller can replace its pins. Review the exact workflow and run before trusting a result. No durable object lock, independent identity provider, production key, cross-run claim or delivery permission is exercised here. Re-run all jobs together after failure. Mixed attempts fail closed. Keep private or large payloads out of job outputs.

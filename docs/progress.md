@@ -44,3 +44,5 @@ PR #1 adds repeatable OCI exports and detached offline review of paired records.
 Python promotion uses the same scenarios as Go plus noncanonical ZIP rejection. Thirteen Python tests passed locally. The external signed Feature comparisons remain tied to Core 2af7fd5fd42ef85bd8a59a4e9867cce66e786b18 and are never deployment approval.
 
 PR #1 now exercises [offline custody](custody.md). The producer freezes and signs original artifacts before transport. Fresh receiver processes recover the Go and Python ZIPs for delivery simulation. Test keys are temporary. OCI layouts are supported in the offline harness. Check the latest delivery-simulation and flowaxis-merge results before review.
+
+The pinned custody workflow separates build, issuer, relay and receiver. Local tests covered key substitution, mixed attempts and address drift. The simulation now pins cloud-aws 04e3164efc2d6c25064c7c9222dc28c818e27a22 for rollback checks. Historical receipts retain their own matrix.
