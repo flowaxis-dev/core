@@ -1,4 +1,4 @@
-"""Direct issuer OCSP evidence for the single-certificate software TSA profile."""
+"""Issuer and delegated OCSP evidence for the single-certificate software TSA profile."""
 from datetime import datetime, timezone
 from pathlib import Path
 import re
@@ -31,7 +31,22 @@ def _leaf(directory, stamp):
     return certs
 
 
-def verify_status(root, stamps, query, response, *, observed):
+def _delegate(directory, certificate, crl, epoch):
+    if not crl or not 0 < len(certificate) <= 16384:
+        raise ValueError("missing CRL or invalid responder certificate")
+    (directory / "signer.der").write_bytes(certificate)
+    convert = ("x509", "-inform", "DER", "-in", "signer.der", "-outform")
+    if openssl(directory, *convert, "DER") != certificate:
+        raise ValueError("noncanonical responder certificate")
+    (directory / "signer.pem").write_bytes(openssl(directory, *convert, "PEM"))
+    (directory / "issuer.crl").write_bytes(crl)
+    # Check the delegate against the same issuer list as the timestamp signer.
+    openssl(directory, "verify", "-CAfile", "root.pem", "-no-CApath", "-no-CAstore",
+            "-attime", str(epoch), "-crl_check", "-CRLfile", "issuer.crl", "signer.pem")
+    return "signer.pem"
+
+
+def verify_status(root, stamps, query, response, *, observed, responder=None, crl=None):
     """Call after both signed timestamp chains and CRL have been verified."""
     if not 0 < len(query) <= 8192 or not 0 < len(response) <= 65536:
         raise ValueError("invalid OCSP size")
@@ -48,9 +63,11 @@ def verify_status(root, stamps, query, response, *, observed):
             (directory / name).write_bytes(data)
         reference = openssl(tmp, "ocsp", "-issuer", "root.pem", "-sha256", "-cert", "tsa.pem",
                             "-req_text", "-reqout", "reference.der").decode("ascii")
+        # Only the selected signer may verify the reply. OpenSSL checks OCSP signing authorization.
+        signer = "root.pem" if responder is None else _delegate(directory, responder, crl, epoch)
         report = openssl(tmp, "ocsp", "-reqin", "query.der", "-respin", "reply.der",
                          "-req_text", "-resp_text", "-CAfile", "root.pem", "-no-CApath", "-no-CAstore",
-                         "-no_intern", "-verify_other", "root.pem", "-attime", str(epoch),
+                         "-no_intern", "-verify_other", signer, "-attime", str(epoch),
                          "-respout", "verified.der").decode("ascii")
         if (directory / "verified.der").read_bytes() != response:
             raise ValueError("noncanonical OCSP response")

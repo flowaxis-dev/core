@@ -30,7 +30,7 @@ def _decode(value):
     return b64decode(value, validate=True)
 
 
-def pack(policy, query, response, copies, *, crl, ocsp):
+def pack(policy, query, response, copies, *, crl, ocsp, responder=None):
     """Capture the original policy bytes, challenge, timestamp and signed copies."""
     rows = [[name, json.loads(record.message()), _encode(stamp), _encode(signature)]
             for name, record, stamp, signature in copies]
@@ -40,7 +40,7 @@ def pack(policy, query, response, copies, *, crl, ocsp):
     if not request or not reply:
         raise ValueError("new archives require OCSP")
     return json.dumps([_encode(policy), _encode(query), _encode(response), rows, _encode(crl),
-                       _encode(request), _encode(reply)],
+                       _encode(request), _encode(reply)] + ([] if responder is None else [_encode(responder)]),
                       separators=(",", ":"), sort_keys=True).encode("ascii")
 
 
@@ -60,13 +60,13 @@ def _verify(data, identity, policy_pin, observed, reviewers, revoked=frozenset()
     if type(data) is not bytes or not 0 < len(data) <= 512 * 1024:
         raise ValueError("invalid evidence size")
     fields = json.loads(data, object_pairs_hook=_unique)
-    if not isinstance(fields, list) or len(fields) not in (4, 5, 7):
+    if not isinstance(fields, list) or len(fields) not in (4, 5, 7, 8):
         raise ValueError("unknown archive format")
     raw, query, response, rows = fields[:4]
     crl = _decode(fields[4]) if len(fields) >= 5 else None
     if observed is None and crl is None:
         raise ValueError("cannot attest legacy archive without CRL")
-    if observed is None and len(fields) != 7:
+    if observed is None and len(fields) < 7:
         raise ValueError("cannot attest legacy archive without OCSP")
     policy_bytes = _decode(raw)
     if sha256(policy_bytes).hexdigest() != policy_pin:
@@ -92,9 +92,10 @@ def _verify(data, identity, policy_pin, observed, reviewers, revoked=frozenset()
             or utc > sealed or sealed > (observed if observed is not None else int(time.time()))):
         raise ValueError("inconsistent evidence chronology")
     ocsp_hash = "unavailable"
-    if len(fields) == 7:
-        request, reply = map(_decode, fields[5:])
-        verify_status(root, (_decode(response), token), request, reply, observed=observed)
+    if len(fields) >= 7:
+        request, reply = map(_decode, fields[5:7])
+        verify_status(root, (_decode(response), token), request, reply, observed=observed,
+                      responder=_decode(fields[7]) if len(fields) == 8 else None, crl=crl)
         ocsp_hash = sha256(reply).hexdigest()
     status = sha256(crl).hexdigest() if crl is not None else "unavailable"
     return record, sealed, status, ocsp_hash

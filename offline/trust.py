@@ -39,21 +39,53 @@ def transfer_statement(identity, version, previous, owner, successor):
                       separators=(",", ":")).encode("ascii")
 
 
-def verify_policy(entries, *, identity, owner, expected_head, original_pin):
+RECOVERY = "flowaxis-ci-owner-recovery-v1"
+
+
+@dataclass(frozen=True)
+class Recovery:
+    successor: str
+    reason: str
+    approvals: tuple[bytes, bytes]
+    acceptance: bytes
+
+
+def recovery_statement(identity, version, previous, owner, successor, reason, guardians):
+    ids = [key_id(key) for key in guardians]
+    if reason not in ("lost", "compromised") or len(ids) != 2 or len(set(ids)) != 2:
+        raise ValueError("invalid emergency mandate")
+    return json.dumps([RECOVERY, identity, version, previous, key_id(owner), key_id(successor),
+                       reason, ids], separators=(",", ":")).encode("ascii")
+
+
+def verify_policy(entries, *, identity, owner, expected_head, original_pin, guardians=()):
     """Replay from an independently approved baseline. Only revocations may accumulate."""
     owner_id = key_id(owner)
     owners = {owner_id}
+    guardians = tuple(guardians)
+    reserved = {key_id(key) for key in guardians}
+    if guardians and (len(guardians) != 2 or len(reserved) != 2 or owner_id in reserved):
+        raise ValueError("two independent emergency keys required")
     previous = ""
     baseline = None
     denied = frozenset()
     for version, entry in enumerate(entries, 1):
-        if isinstance(entry, Transfer):
+        if isinstance(entry, (Transfer, Recovery)):
             successor = key_id(entry.successor)
-            if baseline is None or successor in owners or successor in denied or successor in keys:
+            if baseline is None or successor in owners | denied | keys | reserved:
                 raise ValueError("ineligible policy successor")
-            message = transfer_statement(identity, version, previous, owner, entry.successor)
-            verify_armor(message, entry.release, owner, TRANSFER)
-            verify_armor(message, entry.acceptance, entry.successor, TRANSFER)
+            if isinstance(entry, Recovery):
+                message = recovery_statement(identity, version, previous, owner, entry.successor,
+                                             entry.reason, guardians)
+                if reserved & denied or len(entry.approvals) != 2:
+                    raise ValueError("emergency authorization unavailable")
+                for key, signature in zip(guardians, entry.approvals):
+                    verify_armor(message, signature, key, RECOVERY)
+                verify_armor(message, entry.acceptance, entry.successor, RECOVERY)
+            else:
+                message = transfer_statement(identity, version, previous, owner, entry.successor)
+                verify_armor(message, entry.release, owner, TRANSFER)
+                verify_armor(message, entry.acceptance, entry.successor, TRANSFER)
             previous = sha256(message).hexdigest()
             owner, owner_id = entry.successor, successor
             owners.add(owner_id)
@@ -72,7 +104,7 @@ def verify_policy(entries, *, identity, owner, expected_head, original_pin):
         if baseline is None:
             baseline = policy
             keys = {key_id(key) for key in policy["reviewers"].values()}
-            if owner_id in keys or len(keys) != 3 or len(policy["reviewers"]) != 3:
+            if reserved & keys or owner_id in keys or len(keys) != 3 or len(policy["reviewers"]) != 3:
                 raise ValueError("invalid reviewer enrollment")
         elif policy != baseline or denied == current:
             raise ValueError("only additional revocations allowed")
@@ -81,4 +113,4 @@ def verify_policy(entries, *, identity, owner, expected_head, original_pin):
     if baseline is None or previous != expected_head:
         raise ValueError("missing or stale policy")
     # Keep the policy owner out of both custody and review roles.
-    return dict(baseline, revoked=denied | owners)
+    return dict(baseline, revoked=denied | owners | reserved)

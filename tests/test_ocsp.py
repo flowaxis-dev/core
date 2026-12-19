@@ -5,16 +5,27 @@ import unittest
 
 from offline.ocsp import verify_status
 from offline.timestamp import openssl, request_stamp
+from test_revocation import issue_crl
 from test_escrow import authority, stamp
 
 
-def issue_status(path, *, status="good", target="tsa.pem", minutes=60):
+def delegate(path, usage="OCSPSigning"):
+    openssl(path, "req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
+            "-nodes", "-subj", "/CN=Responder", "-keyout", "delegate.key", "-out", "delegate.csr")
+    (path / "usage").write_text("basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
+                                f"extendedKeyUsage=critical,{usage}\n")
+    openssl(path, "x509", "-req", "-in", "delegate.csr", "-CA", "root.pem", "-CAkey", "root.key",
+            "-set_serial", "3", "-days", "1", "-extfile", "usage", "-out", "delegate.pem")
+    return openssl(path, "x509", "-in", "delegate.pem", "-outform", "DER")
+
+
+def issue_status(path, *, signer="root", status="good", target="tsa.pem", minutes=60):
     index = path / "ocsp.index"
     entry = {"good": "V\t300101000000Z\t\t02\tunknown\t/CN=Test TSA\n",
              "unknown": "", "revoked": "R\t300101000000Z\t240101000000Z\t02\tunknown\t/CN=Test TSA\n"}
     index.write_text(entry[status])
     openssl(path, "ocsp", "-issuer", "root.pem", "-sha256", "-cert", target, "-reqout", "query.der")
-    openssl(path, "ocsp", "-index", "ocsp.index", "-rsigner", "root.pem", "-rkey", "root.key",
+    openssl(path, "ocsp", "-index", "ocsp.index", "-rsigner", signer+".pem", "-rkey", signer+".key",
             "-CA", "root.pem", "-reqin", "query.der", "-nmin", str(minutes), "-respout", "reply.der")
     return (path / "query.der").read_bytes(), (path / "reply.der").read_bytes()
 
@@ -56,3 +67,26 @@ class OcspTests(unittest.TestCase):
             path = Path(tmp)
             authority(path)
             self.assertRaises(ValueError, self.verify, issue_status(path))
+
+    def test_delegated_signer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            root = authority(path)
+            stamps = tuple(stamp(path, request_stamp(m)) for m in (b"clock", b"artifact"))
+            cert = delegate(path)
+            pair = issue_status(path, signer="delegate")
+            crl = issue_crl(path)
+            now = int(time.time())
+            verify_status(root, stamps, *pair, observed=now, responder=cert, crl=crl)
+            for bad, status in ((None, crl), (cert, None), (cert+b"extra", crl), (cert, b"bad")):
+                self.assertRaises(ValueError, verify_status, root, stamps, *pair,
+                                  observed=now, responder=bad, crl=status)
+            openssl(path, "ca", "-config", "ca.cnf", "-batch", "-revoke", "delegate.pem")
+            self.assertRaises(ValueError, verify_status, root, stamps, *pair,
+                              observed=None, responder=cert, crl=issue_crl(path))
+
+    def test_wrong_delegation_purpose(self):
+        cert = delegate(self.path, "clientAuth")
+        pair = issue_status(self.path, signer="delegate")
+        self.assertRaises(ValueError, verify_status, self.root, self.stamps, *pair,
+                          observed=None, responder=cert, crl=issue_crl(self.path))

@@ -106,7 +106,7 @@ The returned History describes past verification only. This rehearsal has no arc
 
 New archives require one issuer-signed DER certificate revocation list (CRL) for the dedicated test TSA. The archive captures the exact bytes with the original policy and software delivery evidence. Pass crl= and ocsp=(query, response) to pack. OpenSSL parses the DER input, checks its round trip and converts only the list to PEM. The check uses the pinned root and -crl_check for the timestamp signer on both timestamp responses, at collection and each authenticated historical observation. A missing, foreign, invalid, stale or revoking list blocks new archival verification.
 
-History.revocation_evidence reports the SHA-256 of the checked list. Its scope is the test TSA leaf at the signed observation time. It cannot establish current status. Preserve later lists separately. Never replace a signed snapshot. Existing four-field archives are inspection-only and continue to report unavailable. No retrospective CRL is inferred for them. The fixture does not cover delegated responders, indirect lists, delta lists or multi-level issuing chains.
+History.revocation_evidence reports the SHA-256 of the checked list. Its scope is the test TSA leaf at the signed observation time. It cannot establish current status. Preserve later lists separately. Never replace a signed snapshot. Existing four-field archives are inspection-only and continue to report unavailable. No retrospective CRL is inferred for them. The fixture does not cover indirect lists, delta lists or multi-level issuing chains.
 
 ## Independent review policy owner
 
@@ -120,4 +120,16 @@ Capture the original SHA-256 OCSP request and issuer-signed response in DER. Bot
 
 ## Planned owner transfer
 
-After an initial signed policy, prepare transfer_statement with the identity, next version, previous head and both public keys. Each operator signs the identical bytes under TRANSFER. Insert Transfer(successor, release, acceptance) into the history and independently record the statement SHA-256 as the new head. Replay from the original owner and initial pin. Only the successor can authorize the next update. All prior denials remain in effect and former owners cannot return. Use a fresh key outside the custody and review roles. Missing or compromised owner keys require separate recovery procedures outside this profile.
+After an initial signed policy, prepare transfer_statement with the identity, next version, previous head and both public keys. Each operator signs the identical bytes under TRANSFER. Insert Transfer(successor, release, acceptance) into the history and independently record the statement SHA-256 as the new head. Replay from the original owner and initial pin. Only the successor can authorize the next update. All prior denials remain in effect and former owners cannot return. Use a fresh key outside the custody and review roles. For missing or compromised owner keys, freeze changes and use the separate emergency procedure below.
+
+## Delegated OCSP
+
+For a response signed by a dedicated delegate, supply responder= with the DER leaf certificate to pack. This eighth field is covered by the evidence pin and review signatures. The verifier selects only this certificate and ignores embedded signer candidates. OpenSSL checks the signature and OCSP signing authority under the pinned direct issuer. The same issuer CRL must also validate the delegate at each observation. A missing field selects the original issuer-only path. No network or intermediate CA discovery is enabled. See [RFC 6960 section 4.2.2.2](https://www.rfc-editor.org/rfc/rfc6960#section-4.2.2.2).
+
+## Emergency owner recovery
+
+Before an incident, independently pin an ordered pair of distinct Ed25519 guardians, separate from owners, reviewers and custodians. Supply that pair as guardians to verify_policy during replay. Without both trusted keys recovery is disabled. Freeze updates and reconcile the last approved head independently. Preserve conflicting histories for investigation. Never trust a head or guardian roster supplied by the affected operator alone.
+
+Each guardian and the fresh successor separately signs recovery_statement under RECOVERY. It binds the reason (lost or compromised), identity, next version, previous head, departing owner, successor and ordered guardian fingerprints. Append Recovery(successor, reason, approvals, acceptance) with approvals in roster order. Independently pin the new statement digest after verification. Replay from the original policy. Earlier denials survive and only the successor can sign the next policy. The retired owner cannot authorize emergency recovery.
+
+If either guardian is unavailable or revoked, stop. This exercise does not protect external pins, resolve prior disputed approvals or establish administrative separation on a single host.

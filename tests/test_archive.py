@@ -14,7 +14,7 @@ from offline.witness import key_id
 from tools.signed_evidence import sign_message
 from test_escrow import authority, stamp
 from test_revocation import issue_crl
-from test_ocsp import issue_status
+from test_ocsp import delegate, issue_status
 
 
 class HistoryTests(unittest.TestCase):
@@ -44,6 +44,9 @@ class HistoryTests(unittest.TestCase):
         cls.crl = issue_crl(path)
         cls.ocsp = issue_status(path)
         cls.data = pack(policy, clock.query, response, copies, crl=cls.crl, ocsp=cls.ocsp)
+        cert = delegate(path)
+        cls.delegated = pack(policy, clock.query, response, copies, crl=cls.crl,
+                             ocsp=issue_status(path, signer="delegate"), responder=cert)
         pin = sha256(policy).hexdigest()
         cls.control = dict(identity=cls.record.identity, policy_pin=pin,
                            evidence_pin=sha256(cls.data).hexdigest(), reviewers=cls.reviewers, revoked=set())
@@ -114,3 +117,12 @@ class HistoryTests(unittest.TestCase):
             self.assertRaises(ValueError, attest, raw, self.record.identity, self.control["policy_pin"],
                               self.path / "d")
             self.assertRaises(ValueError, inspect_history, raw, self.approvals, **self.control)
+
+    def test_delegate_replay_and_stripping(self):
+        pin = self.control["policy_pin"]
+        approvals = [(k, *attest(self.delegated, self.record.identity, pin, self.path / k)) for k in "de"]
+        control = dict(self.control, evidence_pin=sha256(self.delegated).hexdigest())
+        report = inspect_history(self.delegated, approvals, **control)
+        self.assertNotEqual(report.ocsp_sha256, "unavailable")
+        stripped = json.dumps(json.loads(self.delegated)[:-1]).encode()
+        self.assertRaises(ValueError, attest, stripped, self.record.identity, pin, self.path / "d")

@@ -64,3 +64,7 @@ The archive now checks the direct test TSA leaf against a preserved CRL at captu
 ## Offline issuer status and policy succession
 
 New snapshots preserve a direct issuer OCSP exchange alongside the CRL. Replay checks the original observation time. Four- and five-field snapshots remain inspection-only. Tested planned two-signature ownership transfers, stale heads, retired keys and cumulative denials with disposable identities. No live OCSP requests or operational key changes.
+
+## Delegated OCSP and emergency recovery
+
+The offline archive accepts a dedicated responder certificate as an eighth field. Seven-field direct replies retain their original verification path. Tested revocation, wrong purpose and removal of the delegate. Policy replay now distinguishes planned transfer from loss or compromise. Two external guardians and the successor sign emergency changes. No enrollment or operational key change is performed by CI.
