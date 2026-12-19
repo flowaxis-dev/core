@@ -86,7 +86,7 @@ class Witness:
             db.execute("INSERT INTO revoked VALUES (?)", (key_id(public),))
 
     @contextmanager
-    def observe(self, ticket, public, *, register=False, claim=None, local=None):
+    def observe(self, ticket, public, *, register=False, claim=None, local=None, signature=None):
         issuer = key_id(public)
         digest = sha256(ticket.message()).hexdigest()
         with self.transaction(register or claim is not None) as db:

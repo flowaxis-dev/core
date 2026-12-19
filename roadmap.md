@@ -29,3 +29,5 @@ F7 in review — validate the exact merge candidate and secret scan before enabl
 - Independent offline countersignature and local append-only archive in review. Track whole-database rollback protection, independent clock and external retention enforcement separately.
 
 - Separate offline witness, rotation and irrevocable key denial in review. Qualify independent administration and protection against coordinated rollback before live use.
+
+- Container-isolated worker, checkpoint outside coordinated snapshots and signed time sessions in offline review. Qualify a separately administered checkpoint, external time authority and recovery from an interrupted checkpoint before live use.

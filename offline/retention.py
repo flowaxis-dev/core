@@ -80,7 +80,7 @@ def retain(path, ticket, payload, signature, *, authority, now, witness):
     message = validate(ticket, payload, signature, authority, now)
     with closing(connect(path, "rw")) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        with witness.observe(ticket, authority, register=True):
+        with witness.observe(ticket, authority, register=True, signature=signature):
             db.execute("INSERT INTO observations VALUES (?,?,?,?)", (ticket.slot, message, signature, payload))
 
 
@@ -92,7 +92,7 @@ def _verified_row(db, expected, authority, now, *, legacy=False):
         raise ValueError("missing or substituted observation")
     validate(expected, row[2], row[1], authority, now)
     local = db.execute("SELECT receiver,claimed FROM claims WHERE slot=?", (expected.slot,)).fetchone()
-    return row[2], local
+    return row[2], local, row[1]
 
 
 def inspect_legacy(path, expected, *, authority, now):
@@ -112,8 +112,8 @@ def recover(path, expected, *, authority, now, witness, receiver=None):
         claim = (receiver, now)
     with closing(connect(path, "ro" if claim is None else "rw")) as db, db:
         db.execute("BEGIN IMMEDIATE" if claim else "BEGIN")
-        payload, local = _verified_row(db, expected, authority, now)
-        with witness.observe(expected, authority, claim=claim, local=local):
+        payload, local, signature = _verified_row(db, expected, authority, now)
+        with witness.observe(expected, authority, claim=claim, local=local, signature=signature):
             if claim is None:
                 return local
             db.execute("INSERT INTO claims VALUES (?,?,?)", (expected.slot, *claim))

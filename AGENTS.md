@@ -26,3 +26,5 @@ Keep the hosted custody exercise pinned twice as described in docs/custody.md. R
 Keep offline retention outside Actions and separate from the pinned runner executor. Never source authority or expected tickets from the archive. Verify retries, SQL replacement, concurrent consumption, tampered snapshots and both time limits.
 
 Require a separately pinned witness on new retention operations. Exercise stale copies, partial commits, competing controllers, retired and revoked keys. Do not restore the witness alongside the archive or enroll historical receipts again.
+
+For the isolated worker, read docs/custody.md. Preserve the private supervisor pipe, independent time key and checkpoint. Test clock replay, drift, expiry, interrupted state and coordinated rollback. Do not mount the archive or private keys in the worker.
