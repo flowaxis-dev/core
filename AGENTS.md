@@ -32,3 +32,5 @@ For the isolated worker, read docs/custody.md. Preserve the private supervisor p
 Keep delegated checkpoint state and time signing keys off the worker. Require an independently pinned journal tip, a bounded external UTC sample and fail-closed acknowledgements. Test stale writers and restoration of the journal itself.
 
 Use a dedicated test TSA root and three distinct public keys for terminal escrow. Never enroll keys from a recovery bundle, reuse closed identities or treat archived UTC evidence as live time. Keep private material and production endpoints out of tests.
+
+Keep historical inspection isolated from live pipeline verification. Require prior current-time validation, authenticated observation times and an independently pinned review policy. Never enroll expired artifacts or infer a clean revocation history from missing records.

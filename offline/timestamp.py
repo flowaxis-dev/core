@@ -21,7 +21,11 @@ def openssl(directory, *args):
 
 
 def verify_stamp(message, response, root, *, query=None):
-    """Historical validation never creates a live clock session."""
+    """Live verification always uses current certificate validity."""
+    return _verify_at(message, response, root, query=query, observed=None)
+
+
+def _verify_at(message, response, root, *, observed, query=None):
     if not 0 < len(response) <= 65536 or root.count(b"-----BEGIN CERTIFICATE-----") != 1:
         raise ValueError("invalid timestamp inputs")
     with tempfile.TemporaryDirectory() as tmp:
@@ -29,6 +33,10 @@ def verify_stamp(message, response, root, *, query=None):
         (directory / "root.pem").write_bytes(root)
         (directory / "response.tsr").write_bytes(response)
         verify = ("ts", "-verify", "-CAfile", "root.pem", "-in", "response.tsr")
+        if observed is not None:
+            if type(observed) is not int or observed <= 0:
+                raise ValueError("invalid observation time")
+            verify += ("-attime", str(observed))
         openssl(tmp, *verify, "-digest", sha256(message).hexdigest())
         if query is not None:
             (directory / "request.tsq").write_bytes(query)

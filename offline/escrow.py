@@ -32,7 +32,7 @@ class Final:
         return self.message() + b"/" + sha256(stamp).hexdigest().encode()
 
 
-def recover_final(identity, copies, *, custodians, root):
+def _agree(identity, copies, custodians):
     """A separate three-key policy per closed identity. Require distinct agreeing votes."""
     if len(custodians) != 3 or len({key_id(k) for k in custodians.values()}) != 3:
         raise ValueError("expected three distinct custodians")
@@ -48,10 +48,15 @@ def recover_final(identity, copies, *, custodians, root):
         votes.add(name)
     if len(votes) < 2:
         raise ValueError("insufficient independent copies")
-    record, stamp = agreed
+    return agreed
+
+
+def recover_final(identity, copies, *, custodians, root):
+    record, stamp = _agree(identity, copies, custodians)
     if verify_stamp(record.message(), stamp, root) < record.floor:
         raise ValueError("timestamp predates final observation")
     return record
+
 
 def deposit(store, expected, stamp, private_key, *, root):
     """One terminal vote per identity under an independently controlled store."""

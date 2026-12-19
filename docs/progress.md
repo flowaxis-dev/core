@@ -56,3 +56,5 @@ The isolated worker independently validates signed tickets and session time. A s
 The delegated worker has no journal mount. A separate owner verifies the journal history and prior receipt. Time grants derive from an out-of-band UTC sample with a bounded monotonic lifetime. Local tests exercise rollback, time source loss, stale writers and denied acknowledgements. See [custody](custody.md).
 
 The optional closed-receipt profile verifies a nonce-bound time response and a separate terminal timestamp. Local tests covered all custodian pairs, key aliases, equivocation, stale responses and wrong trust roots. Private rehearsal recovered a closed receipt without opening the supervisor journal. See [custody](custody.md).
+
+The new read-only history path replays certificate checks at signed observation times. Current-time verification remains strict. A future-date test distinguishes chain expiry from preserved historical evidence. Private recovery used archived copies without the original stores. Revocation history remains unavailable for the original synthetic TSA.

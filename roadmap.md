@@ -35,3 +35,5 @@ F7 in review — validate the exact merge candidate and secret scan before enabl
 - Delegated append-only checkpoint and external UTC input under offline review. Qualify independently administered receipt escrow, authenticated UTC provenance and interrupted commit reconciliation.
 
 - Two-of-three terminal receipt recovery and offline RFC 3161 verification in review. Qualify independent operators, traceable UTC, root lifecycle, revocation and long-term evidence preservation before live use.
+
+- Historical verification and separately pinned archive policy in offline review. Qualify issuer status evidence, independent archive timestamps, policy rotation and renewal before retiring algorithms.
