@@ -28,3 +28,9 @@ Next design F6 promotion gates with trusted evidence and explicit decisions. The
 [PR #1](https://github.com/flowaxis-dev/core/pull/1) adds [Release and Main simulations](promotion-simulation.md) and shared adapter setup. Five Release and seven Main scenarios cover optional HOM, candidate invalidation, byte-for-byte artifact promotion, fresh checks, readback, replay and simulated immutable application tags. Use the PR checks for the exact merge candidate. F5 and Feature remain independent regression checks.
 
 Next qualify governance, trusted event origin and evidence across runners before enabling writes. No protected ref, real environment or account is used as a simulation target.
+
+## 2026-12-19 · F7 governance
+
+PR #1 verifies merge parents, route, secrets and applicable checks. Review the latest flowaxis-merge job on the current candidate. No ruleset was changed and no major version was published.
+
+The candidate validates contracts/compatibility.json against the checked-in workflows. Feature now uses the executing job SHA for its own tools. Review the [release gates](governance.md) before any integration. Signed attestations, tag protection, live deployment and cross-run authorization remain open.

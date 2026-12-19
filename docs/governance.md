@@ -1,0 +1,31 @@
+# Library governance and the v1 candidate
+
+[Compatibility data](../contracts/compatibility.json) is the machine-readable list of qualified profiles and dependency revisions. Unit tests compare all three reusable entrypoints, actual adapter checkouts, setup versions and fixtures. The Core helper checkout resolves to the executing reusable workflow SHA using the GitHub job context. Update the matrix, fixtures, evidence and pins in one PR. A schema change needs explicit compatibility review and regression cases for every previously supported consumer.
+
+| Contract | Qualified scope | Excluded from the claim |
+|---|---|---|
+| pipeline.yaml v1 | Go 1.27.5, AWS, OpenTofu 1.11.8 | Other adapter combinations |
+| Lambda Linux arm64 | Build, tests, ZIP checks, synthetic delivery and rollback | AWS deployment |
+| ECS Linux arm64 | Go checks and Buildx image inspection | Registry push and rollout |
+| Release and Main | Core-only simulation fixtures | Live event authority, cross-run promotion and tag writes |
+
+## Reviewing a library change
+
+1. Confirm the intended base and head, diff, two-parent GitHub merge candidate, exact dependency revisions and compatibility. Only development to release/X.Y.Z and same-repository release/X.Y.Z to main qualify. Preparing a branch is never a delivery event.
+2. Inspect the protected base, review threads, risk and recovery notes. Re-run checks if either parent changes. Resolve all conversations. A draft, conflict, missing result, unexpected skip, failure, cancellation or stale run blocks merge. Review workflow changes separately because PR code can modify the checks.
+3. Require flowaxis-merge from the expected GitHub Actions workflow. It aggregates the module tests, candidate route, secret scan and applicable integrations. The Core fixture matrix is release-target only. Main promotion also requires review of the successful release evidence. The job is advisory until an authorized administrator configures required checks. Never require a post-merge deploy as an earlier check.
+4. After review and explicit operator authorization, integrate adapters before Core. Preserve reachability of pinned commits. If the merge strategy changes SHAs, repin the reviewed code and requalify before publication. Promote release to main through a separate reviewed PR. No auto-merge.
+
+## Publication is a separate decision
+
+The candidate has no published @v1. Schema v1, application versions and workflow versions are independent. An immutable library tag v1.X.Y must resolve to the reviewed commit. The moving major v1 may advance only after qualification, protection and separate approval. The offline check in tools/versioning.py rejects prereleases, unknown targets, mismatched SHAs and downgrades. It never writes a ref. A breaking contract needs a new major. For a regression, pin the last approved SHA and qualify a new patch. Never rewrite immutable tags.
+
+Before any publication, verify private reporting, protected release tags, a narrowly scoped major-tag publisher, required checks, lock and dependency review, vulnerability scans, independent consumer tests and attributable evidence. Record release decisions separately. Future administration requires explicit approval.
+
+## Evidence and trust
+
+Feature emits an unsigned JSON record as a workflow output and in the preview log. It includes repository, run and attempt, event, source head, integrated SHA and tree, caller and reusable revisions, configuration and lock digests, matrix hash, architecture and local artifact identity. The OCI subject is the local image configuration. A registry manifest needs its own readback. No artifact leaves the runner through this mechanism.
+
+Use tools.provenance.verify_run with independently collected expected inputs and the completed GitHub run. Read the run ID, attempt, workflow path, repository ID and referenced workflow revisions from the API. Match the merge candidate and reviewed inputs separately. A mismatched or missing field requires requalification. Untrusted job output alone cannot establish a trusted origin. This preview does not sign evidence or authorize downstream deployment. A future protected publisher must verify trusted builder identity, fresh checks, expiry, immutable artifact ID and bytes before reuse. Keep OIDC and attestation write permission out of Feature.
+
+See GitHub's [workflow context](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts), [reuse limits](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations) and [artifact attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations). Keep workflow nesting shallow and permissions non-increasing. Current paths use two workflow levels.

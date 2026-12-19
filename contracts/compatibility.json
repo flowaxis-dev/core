@@ -1,0 +1,35 @@
+{
+  "major": "v1",
+  "status": "candidate",
+  "schema": "v1",
+  "tools": {
+    "go": "1.27.5",
+    "opentofu": "1.11.8"
+  },
+  "adapters": {
+    "runtime-go": "226376aaf7205f2a1fb63755eb24f4d35e32eeb4",
+    "iac-opentofu": "76c9d42fbc88ec7a2ba7194dd01876c3a5ec3512",
+    "cloud-aws": "22244964c827f9251fddc311bc4d8bfa63435609"
+  },
+  "entrypoints": {
+    "feature": "read-only",
+    "release": "simulation",
+    "main": "simulation"
+  },
+  "profiles": [
+    {
+      "example": "aws-lambda",
+      "service": "lambda",
+      "kind": "zip",
+      "arch": "arm64",
+      "scope": "simulated-delivery"
+    },
+    {
+      "example": "aws-ecs",
+      "service": "ecs",
+      "kind": "oci",
+      "arch": "arm64",
+      "scope": "build-only"
+    }
+  ]
+}

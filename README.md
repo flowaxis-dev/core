@@ -31,3 +31,7 @@ The [F5 integration test](docs/delivery-simulation.md) exercises synthetic OIDC,
 ## Release and Main
 
 [Promotion simulation](docs/promotion-simulation.md) covers both HOM modes, reuse of the verified Lambda ZIP, simulated production readback and immutable in-memory tags. The two workflow entrypoints are Core PR checks only.
+
+## Governance
+
+See [v1 compatibility, merge review and provenance](docs/governance.md) and [pilot prerequisites](docs/pilot-readiness.md). The candidate has no stable major reference.

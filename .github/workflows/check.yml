@@ -10,18 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Check promotion path
-        env:
-          HEAD_BRANCH: ${{ github.head_ref }}
-          BASE_BRANCH: ${{ github.base_ref }}
-          SOURCE: ${{ github.event.pull_request.head.repo.full_name }}
-        run: |
-          case "$BASE_BRANCH:$HEAD_BRANCH" in
-            release/*:feature/*|release/*:fix|release/*:fix/*|release/*:dev/*) ;;
-            main:release/*) test "$SOURCE" = "$GITHUB_REPOSITORY" ;;
-            *) exit 1 ;;
-          esac
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
@@ -72,3 +61,27 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/main.yml
+  review:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/review.yml
+  flowaxis-merge:
+    needs: [check, review, integration, delivery-simulation, release-simulation, main-simulation]
+    if: always()
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require all applicable jobs
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          expected = dict.fromkeys(["check","review","integration","delivery-simulation","release-simulation","main-simulation"], "success")
+          if os.environ["GITHUB_BASE_REF"] == "main":
+              expected["integration"] = "skipped"
+          actual = {name: job["result"] for name, job in json.loads(os.environ["RESULTS"]).items()}
+          if actual != expected:
+              raise SystemExit(f"Unexpected results {actual}")
+          PY

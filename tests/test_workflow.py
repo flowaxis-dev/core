@@ -3,6 +3,7 @@ import re
 import unittest
 
 import yaml
+from tools.provenance import MATRIX
 
 
 class WorkflowTests(unittest.TestCase):
@@ -20,9 +21,9 @@ class WorkflowTests(unittest.TestCase):
                     options = step["with"]
                     self.assertFalse(options["persist-credentials"])
                     if "repository" in options:
-                        self.assertTrue(re.fullmatch("[a-f0-9]{40}", options["ref"]))
                         name = options["repository"].split("/")[1]
-                        self.assertIn(f'"{name}":"{options["ref"]}"', text)
+                        expected = "${{ job.workflow_sha }}" if name == "core" else MATRIX["adapters"][name]
+                        self.assertEqual(options["ref"], expected)
                     else:
                         self.assertEqual(options["ref"], "${{ github.sha }}")
 
@@ -45,3 +46,5 @@ class WorkflowTests(unittest.TestCase):
             if "with" in step and "repository" in step["with"]:
                 self.assertFalse(step["with"]["persist-credentials"])
                 self.assertRegex(step["with"]["ref"], r"^[0-9a-f]{40}$")
+                name = step["with"]["repository"].split("/")[1]
+                self.assertEqual(step["with"]["ref"], MATRIX["adapters"][name])

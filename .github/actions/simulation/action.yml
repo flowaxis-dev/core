@@ -6,13 +6,13 @@ runs:
     - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       with:
         repository: flowaxis-dev/cloud-aws
-        ref: ef160e515640429d7b92f9fa50b581ccf29c98ba
+        ref: 22244964c827f9251fddc311bc4d8bfa63435609
         path: adapters/cloud-aws
         persist-credentials: false
     - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       with:
         repository: flowaxis-dev/iac-opentofu
-        ref: 7e7b4ef3ae6a9e4bce8579a03857909e95450679
+        ref: 76c9d42fbc88ec7a2ba7194dd01876c3a5ec3512
         path: adapters/iac-opentofu
         persist-credentials: false
     - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803

@@ -12,4 +12,4 @@ A successful run records revision, tree, repository, run, attempt, architecture,
 
 ## Maintaining the pins
 
-Update the helper commit and adapter SHAs in feature.yml together with the evidence fields. The Core checkout is a separate immutable revision containing tools and contracts. Changing the caller branch alone does not update those tools. Qualify the new pins on both PR fixtures before release. Re-run the full workflow after a pin or input change. A runner-local build and the read-only preview do not establish trusted provenance for Release.
+Update the helper commit and adapter SHAs in feature.yml together with the compatibility matrix. The Core checkout uses the immutable SHA of the executing reusable workflow. External adapters must match contracts/compatibility.json. Qualify the new pins on both PR fixtures before release. Re-run the full workflow after a pin or input change. A runner-local build and the read-only preview do not establish trusted provenance for Release.

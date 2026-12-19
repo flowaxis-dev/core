@@ -1,6 +1,10 @@
 name: Feature
 on:
   workflow_call:
+    outputs:
+      evidence:
+        description: Unsigned check record for independent verification
+        value: ${{ jobs.preview.outputs.evidence }}
     inputs:
       fixture:
         type: string
@@ -35,22 +39,22 @@ jobs:
         run: |
           case "$EVENT" in
             push) test "$GITHUB_REF_TYPE" = branch ;;
-            pull_request) test "$GITHUB_BASE_REF" != main ;;
+            pull_request) [[ "$GITHUB_BASE_REF" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ ]] ;;
             *) exit 1 ;;
           esac
           if [ -n "$FIXTURE" ]; then
-            test "$GITHUB_REPOSITORY" = flowaxis-dev/core
-            case "$FIXTURE" in examples/aws-lambda|examples/aws-ecs) ;; *) exit 1 ;; esac
+            # Allow only fixed, repository-relative examples.
+            case "$FIXTURE" in examples/aws-lambda|examples/aws-ecs|examples/basic) ;; *) exit 1 ;; esac
           fi
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.sha }}
           path: src
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: flowaxis-dev/core
-          ref: d89fafe2cce65b22a5c17478df71249a55c39f9f
+          ref: ${{ job.workflow_sha }}
           path: library
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
@@ -70,12 +74,12 @@ jobs:
     outputs:
       digest: ${{ steps.verify.outputs.digest }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.sha }}
           path: src
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: flowaxis-dev/runtime-go
           ref: 226376aaf7205f2a1fb63755eb24f4d35e32eeb4
@@ -90,10 +94,10 @@ jobs:
           PHASE_JSON: ${{ needs.source.outputs.build }}
           WORK: ${{ fromJSON(needs.source.outputs.build)['working-directory'] }}
         run: python3 runtime/tools/package_go.py "$ROOT/$WORK" "$RUNNER_TEMP/build.zip" --stage build
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: flowaxis-dev/core
-          ref: d89fafe2cce65b22a5c17478df71249a55c39f9f
+          ref: ${{ job.workflow_sha }}
           path: library
           persist-credentials: false
       - id: verify
@@ -107,12 +111,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.sha }}
           path: src
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: flowaxis-dev/runtime-go
           ref: 226376aaf7205f2a1fb63755eb24f4d35e32eeb4
@@ -136,7 +140,7 @@ jobs:
     outputs:
       digest: ${{ steps.image.outputs.digest }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.sha }}
           path: src
@@ -156,10 +160,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: flowaxis-dev/core
-          ref: d89fafe2cce65b22a5c17478df71249a55c39f9f
+          ref: ${{ job.workflow_sha }}
           path: library
           persist-credentials: false
       - name: Enforce required results before OpenTofu
@@ -176,15 +180,15 @@ jobs:
           from tools.gate import check
           check(os.environ["KIND"], {job: os.environ[job.upper()] for job in ("source","build","test","docker")})
           PY
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.sha }}
           path: src
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: flowaxis-dev/iac-opentofu
-          ref: 72a8595028e1c799f1d0964569e4f48b650cc95a
+          ref: 76c9d42fbc88ec7a2ba7194dd01876c3a5ec3512
           path: iac
           persist-credentials: false
       - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
@@ -196,6 +200,8 @@ jobs:
           INFRA: ${{ needs.source.outputs.infra }}
         run: python3 iac/tools/validate.py "$ROOT/$INFRA"
   preview:
+    outputs:
+      evidence: ${{ steps.evidence.outputs.record }}
     needs: [source, build, test, docker, validate]
     if: always() && !cancelled()
     runs-on: ubuntu-24.04
@@ -205,10 +211,10 @@ jobs:
         env:
           STATUS: ${{ needs.validate.result }}
         run: test "$STATUS" = success
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: flowaxis-dev/core
-          ref: d89fafe2cce65b22a5c17478df71249a55c39f9f
+          ref: ${{ job.workflow_sha }}
           path: library
           persist-credentials: false
       - name: Check existing promotion without writing
@@ -217,6 +223,8 @@ jobs:
           TARGET: ${{ vars.FLOWAXIS_RELEASE }}
         run: python3 library/tools/gate.py
       - name: Record ephemeral evidence
+        id: evidence
+        working-directory: library
         env:
           KIND: ${{ needs.source.outputs.kind }}
           ARCH: ${{ needs.source.outputs.arch }}
@@ -225,17 +233,7 @@ jobs:
           TREE: ${{ needs.source.outputs.tree }}
           CONFIG: ${{ needs.source.outputs.config }}
           LOCKS: ${{ needs.source.outputs.locks }}
-        run: |
-          python3 - <<'PY'
-          import json, os, re
-          e = os.environ
-          digest = e["ZIP"] if e["KIND"] == "zip" else e["IMAGE"]
-          if not re.fullmatch("[0-9a-f]{64}", digest):
-              raise SystemExit("missing artifact identity")
-          record = {k: e[k] for k in ("GITHUB_REPOSITORY_ID", "GITHUB_SHA", "GITHUB_RUN_ID",
-                    "GITHUB_RUN_ATTEMPT", "TREE", "CONFIG", "KIND", "ARCH")}
-          record.update(locks=json.loads(e["LOCKS"]), sha256=digest, go="1.27.5", tofu="1.11.8",
-                        adapters={"core":"d89fafe2cce65b22a5c17478df71249a55c39f9f","runtime-go":"226376aaf7205f2a1fb63755eb24f4d35e32eeb4","iac-opentofu":"72a8595028e1c799f1d0964569e4f48b650cc95a"})
-          with open(e["GITHUB_STEP_SUMMARY"], "a") as out:
-              print("    " + json.dumps(record, ensure_ascii=True), file=out)
-          PY
+          CORE_SHA: ${{ job.workflow_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PROFILE: ${{ inputs.fixture || 'root' }}
+        run: python3 -m tools.provenance
