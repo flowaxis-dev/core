@@ -7,9 +7,9 @@ import re
 from identity_mock import Caller, Claims, MockOIDC
 from lambda_mock import Binding, MockLambda, MockPublisher
 from plan_mock import Context
-from tools.delivery_mock import Delivery
+from tools.delivery_mock import Delivery, supported_profile
 from tools.validate_pipeline import validate
-from tools.validate_zip import validate_zip
+from tools.validate_zip import validate_package
 
 VERSION = r"(?:0|[1-9][0-9]*)"
 RELEASE = re.compile(rf"release/({VERSION}\.{VERSION}\.{VERSION})")
@@ -100,13 +100,12 @@ class Promotion:
                 or not re.fullmatch(r"(?:feature|dev|fix)/.+|fix", event.source)):
             raise ValueError("expected development to release")
         config = validate(raw)
-        if (config["deployment"]["service"] != "lambda" or config["infra"]["engine"] != "opentofu"
-                or config["runtime"]["version"] != "1.27.5" or config["infra"]["version"] != "1.11.8"):
+        if config["deployment"]["service"] != "lambda" or not supported_profile(config):
             raise ValueError("unsupported promotion target")
         digest = version = None
         if config["aws"]["hom"]["enabled"]:
             path = build("hom")
-            digest = validate_zip(path, config["build"].get("env", {}).get("GOARCH", "amd64"))
+            digest = validate_package(path, config)
             version = self._deliver("hom", raw, event, path, digest, approve, now)
         candidate = Candidate(event, sha256(raw).hexdigest(), now, now + 60, digest, version)
         self.pending[event.target] = candidate
@@ -140,7 +139,7 @@ class Promotion:
             digest = candidate.artifact
         else:
             path = build("prod")
-            digest = validate_zip(path, config["build"].get("env", {}).get("GOARCH", "amd64"))
+            digest = validate_package(path, config)
         self._deliver("prod", raw, event, path, digest, approve, now)
         self.tags[tag] = event.revision
         del self.pending[event.source]

@@ -1,5 +1,7 @@
-"""Inspect the single-file Go ZIP profile without extracting or running it."""
+"""Inspect the single-file Lambda ZIP profiles without extracting or running it."""
 import argparse
+import ast
+import io
 import hashlib
 from pathlib import Path
 import stat
@@ -36,6 +38,31 @@ def validate_zip(path, arch):
                     raise ValueError("truncated executable")
         source.seek(0)
         return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def validate_package(path, config):
+    if config["runtime"]["language"] == "go":
+        return validate_zip(path, config["build"].get("env", {}).get("GOARCH", "amd64"))
+    if config["runtime"]["language"] != "python" or path.stat().st_size > MIB:
+        raise ValueError("unsupported package")
+    raw = path.read_bytes()
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        entry, = archive.infolist()
+        if (entry.orig_filename != "handler.py" or entry.compress_type != zipfile.ZIP_STORED
+                or not 0 < entry.file_size <= MIB):
+            raise ValueError("unexpected Python entry")
+        source = archive.read(entry)
+    if not any(isinstance(n, ast.FunctionDef) and n.name == "handle" for n in ast.parse(source).body):
+        raise ValueError("missing handler")
+    canonical = io.BytesIO()
+    with zipfile.ZipFile(canonical, "w") as archive:
+        info = zipfile.ZipInfo("handler.py")
+        info.create_system = 3
+        info.external_attr = 0o100644 << 16
+        archive.writestr(info, source)
+    if canonical.getvalue() != raw:
+        raise ValueError("noncanonical handler ZIP")
+    return hashlib.sha256(raw).hexdigest()
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@
 | pipeline.yaml v1 | Go 1.27.5, AWS, OpenTofu 1.11.8 or Python 3.12 with reviewed Terraform 1.13.5 | Other adapter combinations |
 | Lambda Linux arm64 | Build, tests, ZIP checks, synthetic delivery and rollback | AWS deployment |
 | ECS and EC2 Linux arm64 | Go checks and repeated OCI builds | Registry push and rollout |
+| Python 3.12 Lambda | Fixed ZIP and mock approval with provider-free Terraform fixture | Real Terraform operations |
 | Release and Main | Core-only simulation fixtures | Live event authority, cross-run promotion and tag writes |
 
 ## Reviewing a library change

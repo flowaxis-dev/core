@@ -2,8 +2,16 @@
 from dataclasses import replace
 from hashlib import sha256
 
-from tools.validate_zip import validate_zip
+from tools.validate_zip import validate_package
 from tools.validate_pipeline import validate
+
+
+def supported_profile(config):
+    return (config["runtime"]["language"], config["runtime"]["version"],
+            config["infra"]["engine"], config["infra"]["version"]) in {
+        ("go", "1.27.5", "opentofu", "1.11.8"),
+        ("python", "3.12", "terraform", "1.13.5"),
+    }
 
 
 class Delivery:
@@ -17,7 +25,7 @@ class Delivery:
         target = config["aws"][env]
         binding = service.publisher.trusted
         if (config["deployment"] != {"provider": "aws", "service": "lambda"}
-                or config["artifact"]["type"] != "zip" or config["infra"]["engine"] != "opentofu"
+                or config["artifact"]["type"] != "zip" or not supported_profile(config)
                 or (env == "hom" and target.get("enabled") is not True)
                 or (env == "prod" and caller.ref != "refs/heads/main")
                 or (env == "hom" and not caller.ref.startswith("refs/heads/release/"))):
@@ -30,7 +38,7 @@ class Delivery:
                 or service.identity != (binding.account, oidc.roles["deploy"])
                 or target["lambda"]["function-name"] != service.function):
             raise ValueError("destination or run does not match independent bindings")
-        self.arch = config["build"].get("env", {}).get("GOARCH", "amd64")
+        self.config = config
         self.caller = caller
         self.context = context
         self.oidc = oidc
@@ -41,7 +49,7 @@ class Delivery:
 
     def publish(self, claims, path, now):
         identity = self.oidc.assume(claims, self.caller, "publish", now)
-        if validate_zip(path, self.arch) != self.context.artifact_digest:
+        if validate_package(path, self.config) != self.context.artifact_digest:
             raise ValueError("unqualified ZIP")
         payload = path.read_bytes()
         if sha256(payload).hexdigest() != self.context.artifact_digest:

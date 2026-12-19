@@ -40,3 +40,5 @@ The candidate validates contracts/compatibility.json against the checked-in work
 PR #1 adds a third Feature candidate and offline push/PR ZIP comparison. Run python -m unittest discover -s tests. Inspect the three integration groups and the simulation checks on the latest PR revision. External qualification uses flowaxis-dev/runtime-python#1. See docs/governance.md for the evidence model and limitations.
 
 PR #1 adds repeatable OCI exports and detached offline review of paired records. Recheck both external pilots against this revision. The AWS simulation pin now runs its identity and OCI tests with F5. See docs/governance.md for boundaries.
+
+Python promotion uses the same scenarios as Go plus noncanonical ZIP rejection. Thirteen Python tests passed locally. The external signed Feature comparisons remain tied to Core 2af7fd5fd42ef85bd8a59a4e9867cce66e786b18 and are never deployment approval.

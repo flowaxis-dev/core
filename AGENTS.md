@@ -16,3 +16,5 @@ Preserve the flowaxis-merge result check and the read-only review workflow. Pin 
 Preserve the Python ZIP and reviewed Terraform fixture alongside the two Go scenarios. Verify independent push and PR evidence against bytes and test durable replay rejection. Never authorize a deployment from the comparison.
 
 Keep signing offline, outside Feature and consumer code. Check two independent OCI exports by manifest digest. Test invalid signatures, replay and stale inputs. Do not trust a key from the supplied evidence.
+
+Run the full Go and Python promotion suites for both HOM modes when changing simulated delivery. Keep the engine-neutral mock ledger separate from real plan execution.

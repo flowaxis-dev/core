@@ -19,3 +19,5 @@ No major tag will be released until the corresponding compatibility and integrat
 F7 in review — validate the exact merge candidate and secret scan before enabling required checks.
 
 - Offline qualification in PR #1 covers OCI manifest reproducibility and signed comparison across runs. Protected signing, storage, registry readback and live approval remain separate gates.
+
+- Python Release and Main in simulation. Keep runtime dependencies and actual Terraform execution outside this profile.

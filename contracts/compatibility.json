@@ -46,7 +46,7 @@
       "service": "lambda",
       "kind": "zip",
       "arch": "amd64",
-      "scope": "build-only"
+      "scope": "simulated-delivery"
     }
   ],
   "oci": {

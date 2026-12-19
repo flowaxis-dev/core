@@ -6,7 +6,7 @@ These workflow_call entrypoints run Core's synthetic scenarios on the pull reque
 
 The model accepts an integrated same-repository change from feature/**, dev/**, fix or fix/** into release/X.Y.Z. It rejects a seed, a failed or missing check result, and an invalid revision. An updated candidate invalidates previous evidence even when the latest run fails.
 
-With HOM disabled, only validation and the create/reuse decision for a simulated PR to main take place. With HOM enabled, the Go fixture runs native tests and produces a Linux arm64 ZIP. The F5 adapter checks its digest, publishes in memory, plans, requires an explicit saved-plan decision, applies, requires a deployment decision and reads back the Lambda alias. A failure prevents promotion.
+With HOM disabled, only validation and the create/reuse decision for a simulated PR to main take place. With HOM enabled, the selected fixture runs its native tests and produces a Go Linux arm64 ZIP or a canonical Python handler ZIP. The F5 adapter checks its digest, publishes in memory, plans, requires an explicit saved-plan decision, applies, requires a deployment decision and reads back the Lambda alias. A failure prevents promotion.
 
 ## Main
 
@@ -21,7 +21,9 @@ The model reserves vX.Y.Z as the application tag name, separate from the reusabl
 Use the dependencies and sibling clones from [F5](delivery-simulation.md). On Linux with Go 1.27.5 and Python 3.12, run from Core:
 
 ```sh
-PYTHONPATH=../cloud-aws:../iac-opentofu:../runtime-go/tools python -m unittest integration.test_promotion -v
+PYTHONPATH=../cloud-aws:../iac-opentofu:../runtime-go/tools:../runtime-python/tools python -m unittest integration.test_promotion -v
 ```
 
 The test fixtures supply merge facts, independent target bindings, approvals, role claims and a clock. Tests use the checked-out Git tree and revision, the public handler and dependency lock. The enabled-HOM configuration is synthesized from the example. A single writer owns the in-memory PR and tag maps. No real event provenance, cross-run evidence store or production authorization is established. Keep real promotion disabled until those controls are qualified.
+
+The Python fixture uses the same identity, approval, state serial and readback model as Go. The shared plan ledger is synthetic. No Terraform plan or apply is executed. Only the reviewed provider-free fixture is exercised. The Python validator accepts a single stored handler.py in a fixed-metadata ZIP up to 1 MiB. It rejects altered metadata and trailing bytes. The detached review of Feature runs is independent of these simulations.

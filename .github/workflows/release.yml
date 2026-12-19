@@ -14,5 +14,5 @@ jobs:
       - uses: ./.github/actions/simulation
       - name: Check optional HOM and simulated promotion requests
         env:
-          PYTHONPATH: adapters/cloud-aws:adapters/iac-opentofu:adapters/runtime-go/tools
-        run: python -m unittest integration.test_promotion.ReleaseTests -v
+          PYTHONPATH: adapters/cloud-aws:adapters/iac-opentofu:adapters/runtime-go/tools:adapters/runtime-python/tools
+        run: python -m unittest integration.test_promotion.ReleaseTests integration.test_promotion.PythonReleaseTests -v

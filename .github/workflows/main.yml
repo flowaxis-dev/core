@@ -14,5 +14,5 @@ jobs:
       - uses: ./.github/actions/simulation
       - name: Verify artifact promotion, simulated PROD and immutable tags
         env:
-          PYTHONPATH: adapters/cloud-aws:adapters/iac-opentofu:adapters/runtime-go/tools
-        run: python -m unittest integration.test_promotion.MainTests -v
+          PYTHONPATH: adapters/cloud-aws:adapters/iac-opentofu:adapters/runtime-go/tools:adapters/runtime-python/tools
+        run: python -m unittest integration.test_promotion.MainTests integration.test_promotion.PythonMainTests -v
