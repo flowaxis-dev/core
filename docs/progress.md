@@ -68,3 +68,7 @@ New snapshots preserve a direct issuer OCSP exchange alongside the CRL. Replay c
 ## Delegated OCSP and emergency recovery
 
 The offline archive accepts a dedicated responder certificate as an eighth field. Seven-field direct replies retain their original verification path. Tested revocation, wrong purpose and removal of the delegate. Policy replay now distinguishes planned transfer from loss or compromise. Two external guardians and the successor sign emergency changes. No enrollment or operational key change is performed by CI.
+
+## Archive timestamps and renewal
+
+The offline rehearsal adds a detached archive timestamp and a second seal under a different test authority. Replay requires the reviewed software evidence, original approvals, policy head, ordered root pins and latest archive digest. Renew while previous status remains valid. No original observations, artifact deadlines or deployment permissions change.

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from offline.archive import attest, inspect_history, pack, load_trust
 from offline.escrow import Final, DOMAIN as FINAL_DOMAIN
+from offline.renewal import Seal, replay, review
 from offline.timestamp import TimeRequest, _verify_at, request_stamp, verify_stamp
 from offline.witness import key_id
 from tools.signed_evidence import sign_message
@@ -126,3 +128,68 @@ class HistoryTests(unittest.TestCase):
         self.assertNotEqual(report.ocsp_sha256, "unavailable")
         stripped = json.dumps(json.loads(self.delegated)[:-1]).encode()
         self.assertRaises(ValueError, attest, stripped, self.record.identity, pin, self.path / "d")
+
+    def reviewed(self, head="b"*64):
+        return review(self.data, self.approvals, trust=self.control, policy_head=head)
+
+    def test_independent_renewal_and_historical_replay(self):
+        original = self.reviewed()
+        current = original
+        seals, roots = [], []
+        for _ in range(2):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp)
+                root = authority(path)
+                seal = issue_seal(path, current, root)
+                current = current.append(root, seal)
+                seals.append(seal)
+                roots.append(root)
+        with patch("offline.renewal.time.time", return_value=current.epoch + 3*86400):
+            result = replay(original, seals, roots=roots, expected_head=current.head)
+            self.assertEqual(result.version, 2)
+            self.assertRaises(ValueError, original.append, roots[0], seals[0])
+        for chain, pins in ((seals[:1], roots[:1]), (seals, roots[:1]), (seals[::-1], roots),
+                            (seals, roots[::-1]), (seals[:1]*2, roots[:1]*2)):
+            self.assertRaises(ValueError, replay, original, chain, roots=pins, expected_head=current.head)
+        self.assertRaises(ValueError, replay, self.reviewed("c"*64), seals,
+                          roots=roots, expected_head=current.head)
+
+    def test_original_authority_cannot_seal_archive(self):
+        archive = self.reviewed()
+        seal = issue_seal(self.path, archive, self.root)
+        with self.assertRaisesRegex(ValueError, "overlaps"):
+            archive.append(self.root, seal)
+
+    def test_archive_requires_complete_status_and_matching_request(self):
+        archive = self.reviewed()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            root = authority(path)
+            seal = issue_seal(path, archive, root)
+            for bad in (replace(seal, crl=b""), replace(seal, reply=b"invalid"),
+                        replace(seal, query=archive.request(root)), replace(seal, epoch=seal.epoch+60),
+                        replace(seal, epoch=seal.epoch-1)):
+                self.assertRaises(ValueError, archive.append, root, bad)
+            self.assertRaises(ValueError, replace(archive, epoch=seal.epoch+1).append, root, seal)
+
+    def test_expired_status_blocks_renewal(self):
+        archive = self.reviewed()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            root = authority(path)
+            first = issue_seal(path, archive, root)
+            current = archive.append(root, first)
+            late = replace(first, epoch=first.epoch+7200)
+            with patch("offline.renewal.time.time", return_value=late.epoch), patch.object(
+                    Seal, "check", autospec=True, side_effect=Seal.check) as check:
+                self.assertRaises(ValueError, current.append, root, late)
+                check.assert_called_once_with(first, archive._message(root), root, late.epoch)
+
+
+def issue_seal(path, archive, root):
+    crl = issue_crl(path)
+    request, reply = issue_status(path)
+    query = archive.request(root)
+    token = stamp(path, query)
+    epoch = verify_stamp(archive._message(root), token, root, query=query)
+    return Seal(epoch, query, token, crl, request, reply)

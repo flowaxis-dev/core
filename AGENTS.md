@@ -40,3 +40,5 @@ Require a verified issuer CRL for new software timestamp archives. Preserve lega
 Keep both original OCSP DER messages alongside the mandatory CRL. Preserve unavailable status for legacy archives. Require both owners to sign planned transfers and pin the latest head independently. Never infer recovery authority from the archive.
 
 For delegated OCSP retain the DER signer certificate and verify its authorization and issuer CRL at observation. Keep the emergency guardian pair independently pinned outside the archive. Require both signatures and successor acceptance. Never replace unavailable guardians from supplied evidence.
+
+For archive timestamps use offline.renewal on a verified closed history. Pin the ordered archive roots and latest head separately. Never extend an expired status window, replace old evidence or use archive timestamps to grant live clock or deployment rights.

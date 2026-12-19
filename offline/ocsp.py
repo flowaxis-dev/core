@@ -47,7 +47,7 @@ def _delegate(directory, certificate, crl, epoch):
 
 
 def verify_status(root, stamps, query, response, *, observed, responder=None, crl=None):
-    """Call after both signed timestamp chains and CRL have been verified."""
+    """Call after the signed timestamp chains and CRL have been verified."""
     if not 0 < len(query) <= 8192 or not 0 < len(response) <= 65536:
         raise ValueError("invalid OCSP size")
     epoch = int(time.time()) if observed is None else observed
@@ -55,9 +55,9 @@ def verify_status(root, stamps, query, response, *, observed, responder=None, cr
         raise ValueError("invalid OCSP observation")
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
-        first, second = stamps
+        first, *others = stamps
         leaf = _leaf(directory, first)
-        if leaf != _leaf(directory, second):
+        if any(leaf != _leaf(directory, stamp) for stamp in others):
             raise ValueError("timestamp signers differ")
         for name, data in (("root.pem", root), ("tsa.pem", leaf), ("query.der", query), ("reply.der", response)):
             (directory / name).write_bytes(data)

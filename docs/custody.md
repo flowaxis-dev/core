@@ -133,3 +133,14 @@ Before an incident, independently pin an ordered pair of distinct Ed25519 guardi
 Each guardian and the fresh successor separately signs recovery_statement under RECOVERY. It binds the reason (lost or compromised), identity, next version, previous head, departing owner, successor and ordered guardian fingerprints. Append Recovery(successor, reason, approvals, acceptance) with approvals in roster order. Independently pin the new statement digest after verification. Replay from the original policy. Earlier denials survive and only the successor can sign the next policy. The retired owner cannot authorize emergency recovery.
 
 If either guardian is unavailable or revoked, stop. This exercise does not protect external pins, resolve prior disputed approvals or establish administrative separation on a single host.
+
+## Detached software archive timestamps
+
+Use offline.renewal.review with the original archive, accepted signed observations and the verified trust returned by verify_policy. Supply the same external policy_head used to verify that policy. The commitment binds the evidence bytes, identity, policy and accepted review signatures. Earlier records without complete issuer status remain inspection-only.
+
+1. Choose an independently authenticated archive root. The archive issuer and signer must use different keys from the original software timestamp issuer and signer. Keep the root pins and latest head outside archive storage.
+2. Call request(root). Collect a direct issuer CRL and OCSP exchange covering issuance and the RFC 3161 response to the exact query. Supply Seal with the signed epoch, query, token, CRL, OCSP request and reply. Call append within the local clock tolerance. Save all bytes alongside the original archive and independently record the resulting head.
+3. Before the previous certificate, CRL or OCSP status expires, repeat with a fresh request. Each successor binds the previous head, sequence and selected root. The previous status must still verify at the successor timestamp. Preserve old records and root pins in order. Stop on a gap.
+4. For historical inspection start from review again and call replay with every seal, the ordered trusted roots and the independently pinned expected_head. A historical read does not refresh validity. Never use the final digest from the unverified bundle as the expected head.
+
+This local profile uses SHA-256 throughout. It exercises timestamp renewal with short-lived test status and does not implement migration to another hash algorithm, external pin storage or production clock certification.
