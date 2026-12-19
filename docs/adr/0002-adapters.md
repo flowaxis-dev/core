@@ -6,7 +6,7 @@ The root pipeline.yaml declares the application and target. Core validates the d
 
 Replace the draft build.flags with build.parameters. Build accepts -trimpath and the single argument "-ldflags=-w -s". Tests accept -v and ./... and must cover all packages. The adapter owns output, coverage and JSON destinations. Pass separate argv elements. Keep build GOARCH out of native tests. Default to app, Linux amd64, CGO disabled, bootstrap for Lambda, and native go test ./... for tests. Validate resolved directories inside app before execution.
 
-Scripts are mutually exclusive with parameters. This validator parses scripts as data only. Until a disposable runner enforces timeouts, output verification and independent mandatory tests, reject script execution. Never run consumer code in an authenticated publisher.
+Scripts are mutually exclusive with parameters. This validator parses scripts as data only. The pinned runtime executes scripts in a network-disabled container on a disposable runner. Require bounded time, verified build output and independent mandatory native tests. Never run consumer code in an authenticated publisher.
 
 ## Evidence and authority
 

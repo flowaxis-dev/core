@@ -19,3 +19,7 @@ No cloud access or deployment is performed. The validator emits a status only. D
 See [adapter decisions](docs/adr/0002-adapters.md) and [progress](docs/progress.md).
 CI uses a hashed CPython 3.12 Linux x86-64 wheel lock.
 Check an offline Go package with `python tools/validate_zip.py sample.zip --arch arm64` on Python 3.11+.
+
+## Feature preview
+
+See [Feature integration](docs/feature.md) for the two tested consumer layouts, pinned tool revisions, result gates and read-only promotion preview. Start with the Lambda example. No major tag or authenticated deployment is available.

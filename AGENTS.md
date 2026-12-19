@@ -8,3 +8,4 @@
 - Update roadmap and technical documentation; distinguish local tests, CI, sandbox and real deployments.
 
 Read roadmap.md and docs/progress.md before changes and update both with scope, verification and remaining work.
+When updating Feature, read docs/feature.md. Pin the adapter and Core tool revisions and verify both ZIP and OCI PR candidates. Keep promotion read-only.
