@@ -37,6 +37,44 @@ class Custody:
     checkpoints: tuple
 
 
+SUCCESSION = "flowaxis-ci-custody-succession-v1"
+ROLES = ("witness", "guardian-1", "guardian-2")
+
+
+@dataclass(frozen=True)
+class Succession:
+    role: str
+    successor: str
+    reason: str
+    approvals: tuple[bytes, ...]
+    acceptance: bytes
+
+
+def succession(identity, policy_head, version, previous, operator, witness, guardians,
+               message, role, successor, reason):
+    """Sign the exact reference and incumbent roster before activating one new key."""
+    if role not in ROLES or reason not in ("planned", "lost", "compromised"):
+        raise ValueError("unknown custody change")
+    roster = [key_id(k) for k in (operator, witness, *guardians)]
+    return json.dumps([SUCCESSION, identity, policy_head, version, previous, roster, receipt(message),
+                       role, key_id(successor), reason], separators=(",", ":")).encode("ascii")
+
+
+def _replace_role(change, identity, policy_head, version, tip, operator, witness, guardians, message):
+    mandate = succession(identity, policy_head, version, tip, operator, witness, guardians, message,
+                         change.role, change.successor, change.reason)
+    roles = [witness, *guardians]
+    index = ROLES.index(change.role)
+    required = [operator, *roles]
+    if change.reason != "planned":
+        required.pop(index + 1)
+    for key, signature in zip(required, change.approvals, strict=True):
+        verify_armor(mandate, signature, key, SUCCESSION)
+    verify_armor(mandate, change.acceptance, change.successor, SUCCESSION)
+    roles[index] = change.successor
+    return mandate, roles[0], tuple(roles[1:])
+
+
 def handover(identity, policy_head, version, previous, operator, successor, reason, guardians):
     if reason not in ("planned", "lost", "compromised"):
         raise ValueError("unknown operator change")
@@ -53,7 +91,7 @@ def checkpoint(identity, policy_head, version, previous, operator, guardians, me
 
 
 def _operators(identity, policy_head, operator, records, custody, excluded, expected_tip):
-    guardians = custody.guardians
+    witness, guardians = custody.witness, custody.guardians
     reserved = {key_id(k) for k in (operator, custody.witness, *guardians)}
     if len(guardians) != 2 or len(reserved) != 4 or reserved & excluded:
         raise ValueError("independent reference roles required")
@@ -63,26 +101,30 @@ def _operators(identity, policy_head, operator, records, custody, excluded, expe
             zip(records, custody.checkpoints, strict=True), 1):
         mandate = None
         if change is not None:
-            if not tip or not isinstance(change, (Transfer, Recovery)):
-                raise ValueError("invalid operator change")
+            if not tip or not isinstance(change, (Transfer, Recovery, Succession)):
+                raise ValueError("invalid custody change")
             successor = key_id(change.successor)
             if successor in reserved or successor in excluded:
                 raise ValueError("ineligible successor")
-            if isinstance(change, Recovery):
-                if change.reason not in ("lost", "compromised") or len(change.approvals) != 2:
-                    raise ValueError("invalid operator recovery")
-                reason, keys, approvals = change.reason, guardians, change.approvals
+            if isinstance(change, Succession):
+                mandate, witness, guardians = _replace_role(
+                    change, identity, policy_head, version, tip, operator, witness, guardians, message)
             else:
-                reason, keys, approvals = "planned", (operator,), (change.release,)
-            mandate = handover(identity, policy_head, version, tip, operator, change.successor,
-                               reason, guardians)
-            for key, approval in zip(keys, approvals, strict=True):
-                verify_armor(mandate, approval, key, HANDOVER)
-            verify_armor(mandate, change.acceptance, change.successor, HANDOVER)
-            operator = change.successor
+                if isinstance(change, Recovery):
+                    if change.reason not in ("lost", "compromised") or len(change.approvals) != 2:
+                        raise ValueError("invalid operator recovery")
+                    reason, keys, approvals = change.reason, guardians, change.approvals
+                else:
+                    reason, keys, approvals = "planned", (operator,), (change.release,)
+                mandate = handover(identity, policy_head, version, tip, operator, change.successor,
+                                   reason, guardians)
+                for key, approval in zip(keys, approvals, strict=True):
+                    verify_armor(mandate, approval, key, HANDOVER)
+                verify_armor(mandate, change.acceptance, change.successor, HANDOVER)
+                operator = change.successor
             reserved.add(successor)
         body = checkpoint(identity, policy_head, version, tip, operator, guardians, message, mandate)
-        verify_armor(body, signature, custody.witness, CUSTODY)
+        verify_armor(body, signature, witness, CUSTODY)
         tip = receipt(body)
         operators.append(operator)
     if not tip or tip != expected_tip:

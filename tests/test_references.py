@@ -16,18 +16,19 @@ class OperatorTests(unittest.TestCase):
         cls.addClassCleanup(temp.cleanup)
         cls.path = Path(temp.name)
         keys = {}
-        for name in ("original", "next", "left", "right", "witness"):
+        for name in ("original", "next", "left", "right", "witness", "spare", "backup"):
             key = cls.path / name
             subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", str(key)],
                            check=True)
             keys[name] = key.with_suffix(".pub").read_text()
+        cls.keys = keys
         cls.original, cls.successor = keys["original"], keys["next"]
         cls.guardians = (keys["left"], keys["right"])
         cls.scope = ("a"*64, "b"*64)
         cls.records = [(b"first", b""), (b"second", b"")]
         first = refs.checkpoint(*cls.scope, 1, "", cls.original, cls.guardians, b"first")
         cls.initial = (None, sign_message(first, cls.path/"witness", refs.CUSTODY))
-        prior = refs.receipt(first)
+        prior = cls.prior = refs.receipt(first)
         mandate = refs.handover(*cls.scope, 2, prior, cls.original, cls.successor, "lost", cls.guardians)
         signatures = tuple(sign_message(mandate, cls.path/k, refs.HANDOVER) for k in ("left", "right"))
         acceptance = sign_message(mandate, cls.path/"next", refs.HANDOVER)
@@ -64,3 +65,71 @@ class OperatorTests(unittest.TestCase):
         self.assertRaises(ValueError, self.verify, checkpoints=(first, (self.event, first[1])))
         self.assertRaises(ValueError, self.verify, records=self.records[::-1])
         self.assertRaises(ValueError, self.verify, records=self.records*2, checkpoints=(first, second)*2)
+
+    def rotate(self, role, reason, *, version=2, previous=None, roster=("witness", "left", "right"),
+               incoming="next", message=b"second"):
+        previous = previous or self.prior
+        index = refs.ROLES.index(role)
+        witness, left, right = (self.keys[k] for k in roster)
+        successor = self.keys[incoming]
+        mandate = refs.succession(*self.scope, version, previous, self.original, witness, (left, right),
+                                  message, role, successor, reason)
+        names = ["original", *roster]
+        if reason != "planned":
+            names.remove(roster[index])
+        approvals = tuple(sign_message(mandate, self.path/k, refs.SUCCESSION) for k in names)
+        acceptance = sign_message(mandate, self.path/incoming, refs.SUCCESSION)
+        change = refs.Succession(role, successor, reason, approvals, acceptance)
+        updated = list(roster)
+        updated[index] = incoming
+        signer, a, b = updated
+        body = refs.checkpoint(*self.scope, version, previous, self.original, (self.keys[a], self.keys[b]),
+                               message, mandate)
+        return (change, sign_message(body, self.path/signer, refs.CUSTODY)), refs.receipt(body), updated
+
+    def replay(self, steps, tip, records=None):
+        custody = replace(self.custody, checkpoints=(self.initial, *steps))
+        return refs._operators(*self.scope, self.original, records or self.records, custody, set(), tip)
+
+    def test_witness_and_guardian_successions(self):
+        for role in refs.ROLES:
+            for reason in ("planned", "lost", "compromised"):
+                with self.subTest(role=role, reason=reason):
+                    step, tip, _ = self.rotate(role, reason)
+                    self.assertEqual(self.replay([step], tip), [self.original]*2)
+                    self.assertRaises(ValueError, self.replay, [step], self.prior)
+
+    def test_quorum_scope_and_freshness(self):
+        (change, proof), tip, _ = self.rotate("guardian-1", "lost")
+        votes = change.approvals
+        for invalid in (replace(change, approvals=votes[:-1]), replace(change, approvals=votes+votes[:1]),
+                        replace(change, approvals=votes[::-1]), replace(change, acceptance=votes[0]),
+                        replace(change, role="guardian-2"), replace(change, reason="compromised"),
+                        replace(change, successor=self.original), replace(change, reason="unknown")):
+            self.assertRaises(ValueError, self.replay, [(invalid, proof)], tip)
+        self.assertRaises(ValueError, self.replay, [(change, proof)], tip, [self.records[0], (b"other", b"")])
+        (planned, sig), head, _ = self.rotate("guardian-2", "planned")
+        partial = replace(planned, approvals=planned.approvals[:3])
+        self.assertRaises(ValueError, self.replay, [(partial, sig)], head)
+
+    def test_retired_witness_and_recovery_with_updated_guardians(self):
+        first, tip, roles = self.rotate("witness", "compromised")
+        second, head, roles = self.rotate("guardian-1", "planned", version=3, previous=tip,
+                                          roster=roles, incoming="spare", message=b"third")
+        records = self.records + [(b"third", b""), (b"fourth", b"")]
+        retired, bad, _ = self.rotate("guardian-2", "lost", version=4, previous=head,
+                                      roster=roles, incoming="witness", message=b"fourth")
+        self.assertRaises(ValueError, self.replay, [first, second, retired], bad, records)
+        guardians = (self.keys["spare"], self.keys["right"])
+        mandate = refs.handover(*self.scope, 4, head, self.original, self.keys["backup"], "lost", guardians)
+        votes = tuple(sign_message(mandate, self.path/k, refs.HANDOVER) for k in ("spare", "right"))
+        change = refs.Recovery(self.keys["backup"], "lost", votes,
+                               sign_message(mandate, self.path/"backup", refs.HANDOVER))
+        body = refs.checkpoint(*self.scope, 4, head, change.successor, guardians, b"fourth", mandate)
+        proof = sign_message(body, self.path/"next", refs.CUSTODY)
+        steps = [first, second, (change, proof)]
+        self.assertEqual(self.replay(steps, refs.receipt(body), records)[-1], change.successor)
+        for old in ((change, sign_message(body, self.path/"witness", refs.CUSTODY)),
+                    (replace(change, approvals=(sign_message(mandate, self.path/"left", refs.HANDOVER),
+                                                votes[1])), proof)):
+            self.assertRaises(ValueError, self.replay, [first, second, old], refs.receipt(body), records)

@@ -80,3 +80,7 @@ Tested SHA-256 to SHA-384 timestamp migration, SHA-384 renewal and rejection of 
 ## Reference operator succession and witness custody
 
 Planned handover and emergency recovery use separate authorization rules. Witnessed references bind the authorized operator, receipt and handover to each archive version. The verifier checks the externally retained witness tip and rejects retired signers on new versions. Existing single-operator history remains readable under its original pin. Process separation on a single test host does not establish independent administration.
+
+## Witness and reference guardian succession
+
+The custody verifier replays planned changes, loss and compromise for the witness and either guardian. New keys are effective on the signed version. Exercises include successor checkpoints, authorization with updated guardians, retired keys and missing votes. The original operator-only and witnessed formats remain readable. This profile does not replace the separate review-policy guardians.

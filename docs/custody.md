@@ -170,3 +170,20 @@ The first version uses the enrolled operator. For a change effective at a later 
 The independent witness checks the previous tip and sequence, then signs checkpoint under CUSTODY for every version. The checkpoint includes the active operator, guardian roster, reference digest and any mandate digest. Preserve the change and witness signature as an ordered pair per version. Supply Custody(witness, guardians, checkpoints) to inspect_references and use receipt(latest_checkpoint) for expected_receipt. Authenticate this tip outside the archive. Do not retry with a legacy statement digest after failure.
 
 The witness protects continuity only while its key and latest tip remain independently controlled. Historical signatures do not resolve disputed actions before compromise. The offline fixture uses disposable keys and no external service.
+
+## Recovering the witness or changing a reference guardian
+
+Freeze issuance and reconcile the prior witness tip with the independently retained copy. Preserve every conflicting record. A missing signing key can be replaced only when the signed history is intact. This procedure cannot reconstruct missing checkpoints. The initial version must use the enrolled roster.
+
+For the next reference call succession with the prior roster, previous witness tip, new version, exact operator statement, role, fresh successor public key and reason. Roles are witness, guardian-1 and guardian-2. Each participant separately signs those bytes under SUCCESSION. Collect approvals in the following order.
+
+| Change | Required approvals before acceptance |
+|---|---|
+| Planned | Operator, current witness, guardian 1, guardian 2 |
+| Witness lost or compromised | Operator, guardian 1, guardian 2 |
+| Guardian 1 lost or compromised | Operator, witness, guardian 2 |
+| Guardian 2 lost or compromised | Operator, witness, guardian 1 |
+
+Append the successor acceptance separately to Succession. Use the resulting roster and mandate to generate the checkpoint. The incoming witness signs its first checkpoint on that same version. Preserve the externally authenticated new tip after replay. Subsequent operator recovery requires the updated guardian pair. The original enrollment remains the starting point for all replays.
+
+Change one role per version. Stop on simultaneous loss of two roles, a missing required signature or a disputed prior tip. Do not reuse retired keys or substitute the separate review-policy guardians. This local profile does not establish administrative independence or adjudicate past approvals after compromise.
