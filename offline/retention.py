@@ -6,6 +6,7 @@ import json
 import re
 import sqlite3
 
+from offline.witness import append_only
 from tools.signed_evidence import verify_message
 
 DOMAIN = "flowaxis-offline-retention-v1"
@@ -47,17 +48,13 @@ def initialize(path):
     with closing(connect(path, "rw")) as db:
         db.executescript("""
             BEGIN;
-            CREATE TABLE archive(slot TEXT PRIMARY KEY NOT NULL, message BLOB NOT NULL,
+            CREATE TABLE observations(slot TEXT PRIMARY KEY NOT NULL, message BLOB NOT NULL,
                                  signature BLOB NOT NULL, payload BLOB NOT NULL) WITHOUT ROWID;
-            CREATE TABLE claims(slot TEXT PRIMARY KEY NOT NULL REFERENCES archive(slot),
+            CREATE TABLE claims(slot TEXT PRIMARY KEY NOT NULL REFERENCES observations(slot),
                                 receiver INTEGER NOT NULL, claimed INTEGER NOT NULL) WITHOUT ROWID;
         """)
-        for table in ("archive", "claims"):
-            for event in ("UPDATE", "DELETE", "INSERT"):
-                guard = (f"WHEN EXISTS(SELECT 1 FROM {table} WHERE slot=NEW.slot)"
-                         if event == "INSERT" else "")
-                db.execute(f"""CREATE TRIGGER {table}_{event} BEFORE {event} ON {table}
-                               {guard} BEGIN SELECT RAISE(ABORT, 'immutable slot'); END""")
+        for table in ("observations", "claims"):
+            append_only(db, table, "slot")
         db.commit()
 
 
@@ -79,26 +76,45 @@ def validate(ticket, payload, signature, authority, now):
     return message
 
 
-def retain(path, ticket, payload, signature, *, authority, now):
+def retain(path, ticket, payload, signature, *, authority, now, witness):
     message = validate(ticket, payload, signature, authority, now)
     with closing(connect(path, "rw")) as db, db:
-        db.execute("INSERT INTO archive VALUES (?,?,?,?)", (ticket.slot, message, signature, payload))
+        db.execute("BEGIN IMMEDIATE")
+        with witness.observe(ticket, authority, register=True):
+            db.execute("INSERT INTO observations VALUES (?,?,?,?)", (ticket.slot, message, signature, payload))
 
 
-def recover(path, expected, *, authority, now, receiver=None):
-    """Without a receiver, return only audit metadata. Commit before releasing bytes."""
-    with closing(connect(path, "ro" if receiver is None else "rw")) as db, db:
-        if receiver is not None:
-            if (type(receiver) is not int or receiver <= 0 or receiver == expected.run
-                    or type(now) is not int or now >= expected.issued + 86400):
-                raise ValueError("invalid receiver or expired claim")
-            db.execute("BEGIN IMMEDIATE")
-        row = db.execute("SELECT message,signature,payload FROM archive WHERE slot=?",
-                         (expected.slot,)).fetchone()
-        if not row or row[0] != expected.message():
-            raise ValueError("missing or substituted observation")
-        validate(expected, row[2], row[1], authority, now)
-        if receiver is None:
-            return db.execute("SELECT receiver,claimed FROM claims WHERE slot=?", (expected.slot,)).fetchone()
-        db.execute("INSERT INTO claims VALUES (?,?,?)", (expected.slot, receiver, now))
-    return row[2]
+def _verified_row(db, expected, authority, now, *, legacy=False):
+    table = "archive" if legacy else "observations"
+    row = db.execute(f"SELECT message,signature,payload FROM {table} WHERE slot=?",
+                     (expected.slot,)).fetchone()
+    if not row or row[0] != expected.message():
+        raise ValueError("missing or substituted observation")
+    validate(expected, row[2], row[1], authority, now)
+    local = db.execute("SELECT receiver,claimed FROM claims WHERE slot=?", (expected.slot,)).fetchone()
+    return row[2], local
+
+
+def inspect_legacy(path, expected, *, authority, now):
+    """Metadata only for independently pinned, closed pre-witness archives."""
+    with closing(connect(path, "ro")) as db:
+        db.execute("BEGIN")
+        return _verified_row(db, expected, authority, now, legacy=True)[1]
+
+
+def recover(path, expected, *, authority, now, witness, receiver=None):
+    """Commit the independent reservation first. Never release bytes on partial commit."""
+    claim = None
+    if receiver is not None:
+        if (type(receiver) is not int or receiver <= 0 or receiver == expected.run
+                or type(now) is not int or now >= expected.issued + 86400):
+            raise ValueError("invalid receiver or expired claim")
+        claim = (receiver, now)
+    with closing(connect(path, "ro" if claim is None else "rw")) as db, db:
+        db.execute("BEGIN IMMEDIATE" if claim else "BEGIN")
+        payload, local = _verified_row(db, expected, authority, now)
+        with witness.observe(expected, authority, claim=claim, local=local):
+            if claim is None:
+                return local
+            db.execute("INSERT INTO claims VALUES (?,?,?)", (expected.slot, *claim))
+    return payload

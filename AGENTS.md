@@ -24,3 +24,5 @@ Read docs/custody.md before changing origin signing or transport. Keep origin an
 Keep the hosted custody exercise pinned twice as described in docs/custody.md. Review issuer code and caller separately. Permit only the public fixture. Never grant write or id-token permissions to this rehearsal.
 
 Keep offline retention outside Actions and separate from the pinned runner executor. Never source authority or expected tickets from the archive. Verify retries, SQL replacement, concurrent consumption, tampered snapshots and both time limits.
+
+Require a separately pinned witness on new retention operations. Exercise stale copies, partial commits, competing controllers, retired and revoked keys. Do not restore the witness alongside the archive or enroll historical receipts again.
