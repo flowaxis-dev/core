@@ -1,0 +1,10 @@
+# AGENTS.md
+
+- `pipeline.yaml` describes the application, not the orchestration or permissions. Major contracts remain backward compatible after publication.
+- Keep Feature, Release and Main as the three public entrypoints. Use static, allowlisted adapter references; never execute arbitrary YAML as shell code. No AWS credentials on Feature.
+- Mandatory checks fail closed; only explicitly inapplicable jobs may be skipped. Main and release branches require PRs. No automatic merge, bypass or infrastructure changes without authorization.
+- Use ephemeral runners, least privilege, OIDC, immutable artifact digests and exact-plan apply. Treat PR code and build inputs as untrusted. Preserve environment isolation and prevent stale revisions from deploying.
+- Public examples use synthetic account IDs only. Never log state, private plan content, secrets or credentials.
+- Update roadmap and technical documentation; distinguish local tests, CI, sandbox and real deployments.
+
+Read roadmap.md and docs/progress.md before changes and update both with scope, verification and remaining work.

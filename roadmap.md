@@ -1,0 +1,18 @@
+# Roadmap
+
+| Priority | Item | Status | Acceptance |
+| --- | --- | --- | --- |
+| P0 | Organization bootstrap | 14 repositories verified | Verify access and rulesets independently |
+| P0 | Candidate contract + validator | Local implementation | Positive/negative schema tests; CI on exact SHA |
+| P0 | Community defaults and profile | Local draft | PR and rendered profile review |
+| P0 | Feature routing + Go | Planned | Build/test, offline IaC, correct PR gating |
+| P0 | Docker validation | Planned | Real Docker build, failure and skip tests |
+| P0 | OpenTofu and AWS adapters | Planned | Offline mocks in review, operational gates pending |
+| P0 | Release/Main | Planned | HOM toggle, plan binding, deploy and tag gates |
+| P0 | Governance and versioning | Planned | PR origin checks, identity, protected tags and checks |
+| P0 | Integrated MVP | Planned | Disposable end-to-end tests, documented rollback |
+| Later | Optional IAM bootstrap | Deferred | Independent authorization and testing |
+| P1 | Python, Terraform | Planned | Contract-compatible adapters |
+| P2 | Other runtimes/clouds | Planned | Independent contract and integration tests |
+
+No major tag will be released until the corresponding compatibility and integration gates pass.

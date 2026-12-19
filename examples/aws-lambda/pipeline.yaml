@@ -1,0 +1,40 @@
+schema: v1
+project:
+  name: example-api
+runtime:
+  language: go
+  version: "1.27.5"
+build:
+  working-directory: app
+  output: bootstrap
+  parameters: ["-trimpath", "-ldflags=-w -s"]
+  env:
+    CGO_ENABLED: "0"
+    GOOS: linux
+    GOARCH: arm64
+test:
+  parameters: ["-v", "./..."]
+  report: json
+  coverage: true
+artifact:
+  type: zip
+infra:
+  engine: opentofu
+  version: "1.11.8"
+  working-directory: infra
+deployment:
+  provider: aws
+  service: lambda
+aws:
+  hom:
+    enabled: false
+  prod:
+    account: "222222222222"
+    region: us-east-1
+    roles:
+      publish: flowaxis-example-publish
+      plan: flowaxis-example-plan
+      apply: flowaxis-example-apply
+      deploy: flowaxis-example-deploy
+    lambda:
+      function-name: example-api-prod

@@ -1,0 +1,667 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FlowAxis pipeline v1 candidate",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "v1"
+    },
+    "project": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "runtime": {
+      "type": "object",
+      "properties": {
+        "language": {
+          "const": "go"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+(?:\\.[0-9]+)?$"
+        }
+      },
+      "required": [
+        "language",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "build": {
+      "type": "object",
+      "properties": {
+        "working-directory": {
+          "type": "string",
+          "pattern": "^app(?:/[a-zA-Z0-9_-]+)*$"
+        },
+        "output": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+        },
+        "env": {
+          "type": "object",
+          "properties": {
+            "CGO_ENABLED": {
+              "enum": [
+                "0",
+                "1"
+              ]
+            },
+            "GOOS": {
+              "const": "linux"
+            },
+            "GOARCH": {
+              "enum": [
+                "amd64",
+                "arm64"
+              ]
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "parameters": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "-trimpath",
+              "-ldflags=-w -s"
+            ]
+          }
+        },
+        "script": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "working-directory"
+      ],
+      "additionalProperties": false,
+      "not": {
+        "required": [
+          "script",
+          "parameters"
+        ]
+      }
+    },
+    "test": {
+      "type": "object",
+      "properties": {
+        "working-directory": {
+          "type": "string",
+          "pattern": "^app(?:/[a-zA-Z0-9_-]+)*$"
+        },
+        "coverage": {
+          "type": "boolean"
+        },
+        "parameters": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "-v",
+              "./..."
+            ]
+          }
+        },
+        "script": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 4096
+        },
+        "report": {
+          "const": "json"
+        },
+        "env": {
+          "type": "object",
+          "properties": {
+            "CGO_ENABLED": {
+              "enum": [
+                "0",
+                "1"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "coverage"
+      ],
+      "additionalProperties": false,
+      "not": {
+        "required": [
+          "script",
+          "parameters"
+        ]
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "zip",
+            "oci"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "infra": {
+      "type": "object",
+      "properties": {
+        "engine": {
+          "enum": [
+            "opentofu",
+            "terraform"
+          ]
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+(?:\\.[0-9]+)?$"
+        },
+        "working-directory": {
+          "type": "string",
+          "pattern": "^infra(?:/[A-Za-z0-9_-]+)*$"
+        }
+      },
+      "required": [
+        "engine",
+        "version",
+        "working-directory"
+      ],
+      "additionalProperties": false
+    },
+    "deployment": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "const": "aws"
+        },
+        "service": {
+          "enum": [
+            "lambda",
+            "ecs",
+            "ec2"
+          ]
+        }
+      },
+      "required": [
+        "provider",
+        "service"
+      ],
+      "additionalProperties": false
+    },
+    "aws": {
+      "type": "object",
+      "properties": {
+        "hom": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "const": true
+                },
+                "account": {
+                  "type": "string",
+                  "pattern": "^[0-9]{12}$"
+                },
+                "region": {
+                  "type": "string",
+                  "pattern": "^[a-z]{2}(?:-[a-z0-9]+)+-[0-9]+$"
+                },
+                "lambda": {
+                  "type": "object",
+                  "properties": {
+                    "function-name": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+                    }
+                  },
+                  "required": [
+                    "function-name"
+                  ],
+                  "additionalProperties": false
+                },
+                "ecs": {
+                  "type": "object",
+                  "properties": {
+                    "cluster": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+                    },
+                    "service": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+                    },
+                    "container": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+                    }
+                  },
+                  "required": [
+                    "cluster",
+                    "service",
+                    "container"
+                  ],
+                  "additionalProperties": false
+                },
+                "ec2": {
+                  "type": "object",
+                  "properties": {
+                    "deployment-group": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+                    }
+                  },
+                  "required": [
+                    "deployment-group"
+                  ],
+                  "additionalProperties": false
+                },
+                "roles": {
+                  "$ref": "#/$defs/roles"
+                }
+              },
+              "required": [
+                "enabled",
+                "account",
+                "region",
+                "roles"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "const": false
+                }
+              },
+              "required": [
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "prod": {
+          "type": "object",
+          "properties": {
+            "account": {
+              "type": "string",
+              "pattern": "^[0-9]{12}$"
+            },
+            "region": {
+              "type": "string",
+              "pattern": "^[a-z]{2}(?:-[a-z0-9]+)+-[0-9]+$"
+            },
+            "lambda": {
+              "type": "object",
+              "properties": {
+                "function-name": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+                }
+              },
+              "required": [
+                "function-name"
+              ],
+              "additionalProperties": false
+            },
+            "ecs": {
+              "type": "object",
+              "properties": {
+                "cluster": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+                },
+                "service": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+                },
+                "container": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+                }
+              },
+              "required": [
+                "cluster",
+                "service",
+                "container"
+              ],
+              "additionalProperties": false
+            },
+            "ec2": {
+              "type": "object",
+              "properties": {
+                "deployment-group": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+                }
+              },
+              "required": [
+                "deployment-group"
+              ],
+              "additionalProperties": false
+            },
+            "roles": {
+              "$ref": "#/$defs/roles"
+            }
+          },
+          "required": [
+            "account",
+            "region",
+            "roles"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "hom",
+        "prod"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema",
+    "project",
+    "runtime",
+    "build",
+    "test",
+    "artifact",
+    "infra",
+    "deployment",
+    "aws"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "deployment": {
+            "properties": {
+              "service": {
+                "const": "lambda"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "artifact": {
+            "properties": {
+              "type": {
+                "const": "zip"
+              }
+            }
+          },
+          "aws": {
+            "properties": {
+              "prod": {
+                "required": [
+                  "lambda"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "ecs"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "ec2"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "hom": {
+                "if": {
+                  "properties": {
+                    "enabled": {
+                      "const": true
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "lambda"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "ecs"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "ec2"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "build": {
+            "properties": {
+              "output": {
+                "const": "bootstrap"
+              },
+              "env": {
+                "properties": {
+                  "CGO_ENABLED": {
+                    "const": "0"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "deployment": {
+            "properties": {
+              "service": {
+                "const": "ecs"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "artifact": {
+            "properties": {
+              "type": {
+                "const": "oci"
+              }
+            }
+          },
+          "aws": {
+            "properties": {
+              "prod": {
+                "required": [
+                  "ecs"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "lambda"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "ec2"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "hom": {
+                "if": {
+                  "properties": {
+                    "enabled": {
+                      "const": true
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "ecs"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "lambda"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "ec2"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "deployment": {
+            "properties": {
+              "service": {
+                "const": "ec2"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "artifact": {
+            "properties": {
+              "type": {
+                "const": "oci"
+              }
+            }
+          },
+          "aws": {
+            "properties": {
+              "prod": {
+                "required": [
+                  "ec2"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "lambda"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "ecs"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "hom": {
+                "if": {
+                  "properties": {
+                    "enabled": {
+                      "const": true
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "ec2"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "lambda"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "ecs"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "roles": {
+      "type": "object",
+      "required": [
+        "publish",
+        "plan",
+        "apply",
+        "deploy"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "publish": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+        },
+        "plan": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+        },
+        "apply": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+        },
+        "deploy": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+        }
+      }
+    }
+  }
+}

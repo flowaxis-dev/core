@@ -1,2 +1,21 @@
-# core
-Core orchestration and shared workflows
+# FlowAxis Core
+
+Central orchestration and declarative configuration for reusable multi-language, multi-cloud CI/CD. Development preview: no stable `v1` workflow is published yet.
+
+The initial slice contains the candidate v1 schema and offline validator. See `docs/architecture.md`, `roadmap.md` and `examples/`. The only implemented contract slice is Go + AWS with OpenTofu/Terraform configuration; accepting a configuration is not proof that any deployment adapter is implemented.
+
+## Local validation
+
+From this directory, in an isolated Python environment:
+
+```sh
+python -m pip install -r requirements-validation.txt
+python -m unittest discover -s tests -v
+python tools/validate_pipeline.py examples/aws-lambda/pipeline.yaml
+```
+
+No cloud access or deployment is performed. The validator emits a status only. Do not publish actual account identifiers in public examples.
+
+See [adapter decisions](docs/adr/0002-adapters.md) and [progress](docs/progress.md).
+CI uses a hashed CPython 3.12 Linux x86-64 wheel lock.
+Check an offline Go package with `python tools/validate_zip.py sample.zip --arch arm64` on Python 3.11+.
