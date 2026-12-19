@@ -1,4 +1,5 @@
 """Detached policy history for offline CI artifact inspection."""
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 import re
@@ -22,13 +23,42 @@ def endorse(identity, version, previous, raw, private_key):
     return sha256(message).hexdigest(), sign_message(message, private_key, DOMAIN)
 
 
+TRANSFER = "flowaxis-ci-owner-transfer-v1"
+
+
+@dataclass(frozen=True)
+class Transfer:
+    successor: str
+    release: bytes
+    acceptance: bytes
+
+
+def transfer_statement(identity, version, previous, owner, successor):
+    """Both operators sign these bytes independently under TRANSFER."""
+    return json.dumps([TRANSFER, identity, version, previous, key_id(owner), key_id(successor)],
+                      separators=(",", ":")).encode("ascii")
+
+
 def verify_policy(entries, *, identity, owner, expected_head, original_pin):
     """Replay from an independently approved baseline. Only revocations may accumulate."""
     owner_id = key_id(owner)
+    owners = {owner_id}
     previous = ""
     baseline = None
     denied = frozenset()
-    for version, (raw, signature) in enumerate(entries, 1):
+    for version, entry in enumerate(entries, 1):
+        if isinstance(entry, Transfer):
+            successor = key_id(entry.successor)
+            if baseline is None or successor in owners or successor in denied or successor in keys:
+                raise ValueError("ineligible policy successor")
+            message = transfer_statement(identity, version, previous, owner, entry.successor)
+            verify_armor(message, entry.release, owner, TRANSFER)
+            verify_armor(message, entry.acceptance, entry.successor, TRANSFER)
+            previous = sha256(message).hexdigest()
+            owner, owner_id = entry.successor, successor
+            owners.add(owner_id)
+            continue
+        raw, signature = entry
         if type(raw) is not bytes or len(raw) > 16384:
             raise ValueError("invalid policy size")
         message = statement(identity, version, previous, raw)
@@ -51,4 +81,4 @@ def verify_policy(entries, *, identity, owner, expected_head, original_pin):
     if baseline is None or previous != expected_head:
         raise ValueError("missing or stale policy")
     # Keep the policy owner out of both custody and review roles.
-    return dict(baseline, revoked=denied | {owner_id})
+    return dict(baseline, revoked=denied | owners)

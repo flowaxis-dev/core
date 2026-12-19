@@ -38,4 +38,4 @@ F7 in review — validate the exact merge candidate and secret scan before enabl
 
 - Historical verification and separately pinned archive policy in offline review. Qualify issuer status evidence, independent archive timestamps, policy rotation and renewal before retiring algorithms.
 
-- Direct test TSA CRL capture and signed append-only review policy updates in offline review. Qualify OCSP, production issuer chains, external head custody and owner rotation separately.
+- Direct test TSA CRL capture and signed append-only review policy updates in offline review. Direct issuer OCSP and planned owner transfer are now covered offline. Qualify production chains, delegated responders, external head custody and emergency recovery separately.

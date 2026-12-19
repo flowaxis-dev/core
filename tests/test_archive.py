@@ -14,6 +14,7 @@ from offline.witness import key_id
 from tools.signed_evidence import sign_message
 from test_escrow import authority, stamp
 from test_revocation import issue_crl
+from test_ocsp import issue_status
 
 
 class HistoryTests(unittest.TestCase):
@@ -41,7 +42,8 @@ class HistoryTests(unittest.TestCase):
                                  utc=verify_stamp(clock.message, response, cls.root, query=clock.query),
                                  sealed=verify_stamp(cls.record.message(), cls.token, cls.root))).encode()
         cls.crl = issue_crl(path)
-        cls.data = pack(policy, clock.query, response, copies, crl=cls.crl)
+        cls.ocsp = issue_status(path)
+        cls.data = pack(policy, clock.query, response, copies, crl=cls.crl, ocsp=cls.ocsp)
         pin = sha256(policy).hexdigest()
         cls.control = dict(identity=cls.record.identity, policy_pin=pin,
                            evidence_pin=sha256(cls.data).hexdigest(), reviewers=cls.reviewers, revoked=set())
@@ -59,6 +61,7 @@ class HistoryTests(unittest.TestCase):
             self.assertEqual(report.tip, self.record.tip)
             self.assertLess(report.checked, future)
             self.assertEqual(report.revocation_evidence, sha256(self.crl).hexdigest())
+            self.assertEqual(report.ocsp_sha256, sha256(self.ocsp[1]).hexdigest())
             self.assertFalse(hasattr(report, "grant"))
 
     def test_insufficient_duplicate_or_revoked(self):
@@ -103,3 +106,11 @@ class HistoryTests(unittest.TestCase):
         self.assertRaises(ValueError, inspect_history, changed, self.approvals, **self.control)
         self.assertRaises(ValueError, attest, changed, self.record.identity, self.control["policy_pin"],
                           self.path / "d")
+
+    def test_ocsp_cannot_be_stripped_or_replaced(self):
+        fields = json.loads(self.data)
+        for removed in (fields[:5], fields[:6], fields[:6]+[""]):
+            raw = json.dumps(removed).encode()
+            self.assertRaises(ValueError, attest, raw, self.record.identity, self.control["policy_pin"],
+                              self.path / "d")
+            self.assertRaises(ValueError, inspect_history, raw, self.approvals, **self.control)

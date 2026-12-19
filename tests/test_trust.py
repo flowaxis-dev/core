@@ -5,7 +5,8 @@ import subprocess
 import tempfile
 import unittest
 
-from offline.trust import endorse, verify_policy
+from offline.trust import TRANSFER, Transfer, endorse, transfer_statement, verify_policy
+from tools.signed_evidence import sign_message
 from offline.witness import key_id
 
 
@@ -15,13 +16,15 @@ class TrustTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         keys = {}
-        for name in ("owner", "build", "audit", "release"):
+        for name in ("owner", "new", "build", "audit", "release"):
             key = Path(tmp.name) / name
             subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name,
                             "-f", str(key)], check=True)
             keys[name] = key.with_suffix(".pub").read_text()
         cls.key = Path(tmp.name) / "owner"
         cls.owner = keys.pop("owner")
+        cls.new = keys.pop("new")
+        cls.next_key = Path(tmp.name) / "new"
         cls.policy = dict(identity="a"*64, evidence_pin="b"*64, policy_pin="c"*64, reviewers=keys)
         cls.raw = json.dumps(dict(cls.policy, revoked=[])).encode()
         cls.head, sig = endorse(cls.policy["identity"], 1, "", cls.raw, cls.key)
@@ -55,3 +58,37 @@ class TrustTests(unittest.TestCase):
             self.assertRaises(ValueError, verify_policy, [self.first], expected_head=self.head, **control)
         self.assertRaises(ValueError, verify_policy, [(self.raw+b" ", self.first[1])],
                           expected_head=self.head, **self.control)
+
+    def handover(self):
+        message = transfer_statement(self.policy["identity"], 2, self.head, self.owner, self.new)
+        return sha256(message).hexdigest(), Transfer(self.new, sign_message(message, self.key, TRANSFER),
+                                                    sign_message(message, self.next_key, TRANSFER))
+
+    def test_transfer_only_new_owner_can_extend(self):
+        head, change = self.handover()
+        raw = json.dumps(dict(self.policy, revoked=["d"*64])).encode()
+        tip, current = endorse(self.policy["identity"], 3, head, raw, self.next_key)
+        _, old = endorse(self.policy["identity"], 3, head, raw, self.key)
+        verified = verify_policy([self.first, change, (raw, current)], expected_head=tip, **self.control)
+        self.assertIn("d"*64, verified["revoked"])
+        self.assertRaises(ValueError, verify_policy, [self.first, change, (raw, old)],
+                          expected_head=tip, **self.control)
+        self.assertRaises(ValueError, verify_policy, [self.first, change], expected_head=tip, **self.control)
+
+    def test_transfer_requires_both_operators(self):
+        head, change = self.handover()
+        for broken in (Transfer(self.new, change.release, change.release),
+                       Transfer(self.new, change.acceptance, change.acceptance),
+                       Transfer(self.owner, change.release, change.acceptance),
+                       Transfer(self.policy["reviewers"]["audit"], change.release, change.acceptance)):
+            self.assertRaises(ValueError, verify_policy, [self.first, broken], expected_head=head, **self.control)
+        self.assertRaises(ValueError, verify_policy, [self.first, change, change],
+                          expected_head=head, **self.control)
+
+    def test_previously_denied_successor(self):
+        head, second = self.extend(self.head, 2, [key_id(self.new)])
+        message = transfer_statement(self.policy["identity"], 3, head, self.owner, self.new)
+        change = Transfer(self.new, sign_message(message, self.key, TRANSFER),
+                          sign_message(message, self.next_key, TRANSFER))
+        self.assertRaises(ValueError, verify_policy, [self.first, second, change],
+                          expected_head=sha256(message).hexdigest(), **self.control)

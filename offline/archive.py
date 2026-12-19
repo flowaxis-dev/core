@@ -7,6 +7,7 @@ import time
 
 from offline.escrow import Final, _agree
 from offline.guard import verify_armor
+from offline.ocsp import verify_status
 from offline.timestamp import _verify_at
 from offline.witness import key_id
 from tools.signed_evidence import sign_message
@@ -29,13 +30,17 @@ def _decode(value):
     return b64decode(value, validate=True)
 
 
-def pack(policy, query, response, copies, *, crl):
+def pack(policy, query, response, copies, *, crl, ocsp):
     """Capture the original policy bytes, challenge, timestamp and signed copies."""
     rows = [[name, json.loads(record.message()), _encode(stamp), _encode(signature)]
             for name, record, stamp, signature in copies]
     if not crl:
         raise ValueError("new archives require a CRL")
-    return json.dumps([_encode(policy), _encode(query), _encode(response), rows, _encode(crl)],
+    request, reply = ocsp
+    if not request or not reply:
+        raise ValueError("new archives require OCSP")
+    return json.dumps([_encode(policy), _encode(query), _encode(response), rows, _encode(crl),
+                       _encode(request), _encode(reply)],
                       separators=(",", ":"), sort_keys=True).encode("ascii")
 
 
@@ -48,18 +53,21 @@ class History:
     sealed: int
     checked: int
     revocation_evidence: str = "unavailable"
+    ocsp_sha256: str = "unavailable"
 
 
 def _verify(data, identity, policy_pin, observed, reviewers, revoked=frozenset()):
     if type(data) is not bytes or not 0 < len(data) <= 512 * 1024:
         raise ValueError("invalid evidence size")
     fields = json.loads(data, object_pairs_hook=_unique)
-    if not isinstance(fields, list) or len(fields) not in (4, 5):
+    if not isinstance(fields, list) or len(fields) not in (4, 5, 7):
         raise ValueError("unknown archive format")
     raw, query, response, rows = fields[:4]
-    crl = _decode(fields[4]) if len(fields) == 5 else None
+    crl = _decode(fields[4]) if len(fields) >= 5 else None
     if observed is None and crl is None:
         raise ValueError("cannot attest legacy archive without CRL")
+    if observed is None and len(fields) != 7:
+        raise ValueError("cannot attest legacy archive without OCSP")
     policy_bytes = _decode(raw)
     if sha256(policy_bytes).hexdigest() != policy_pin:
         raise ValueError("untrusted policy")
@@ -83,7 +91,13 @@ def _verify(data, identity, policy_pin, observed, reviewers, revoked=frozenset()
     if (utc != policy["utc"] or sealed != policy["sealed"] or sealed < record.floor
             or utc > sealed or sealed > (observed if observed is not None else int(time.time()))):
         raise ValueError("inconsistent evidence chronology")
-    return record, sealed, sha256(crl).hexdigest() if crl is not None else "unavailable"
+    ocsp_hash = "unavailable"
+    if len(fields) == 7:
+        request, reply = map(_decode, fields[5:])
+        verify_status(root, (_decode(response), token), request, reply, observed=observed)
+        ocsp_hash = sha256(reply).hexdigest()
+    status = sha256(crl).hexdigest() if crl is not None else "unavailable"
+    return record, sealed, status, ocsp_hash
 
 
 def _statement(data, identity, policy_pin, observed):
@@ -116,8 +130,8 @@ def inspect_history(data, approvals, *, identity, policy_pin, evidence_pin, revi
     if len(times) < 2:
         raise ValueError("missing historical attestations")
     for observed in sorted(set(times.values())):
-        record, sealed, status = _verify(data, identity, policy_pin, observed, keys, revoked)
-    return History(identity, record.tip, evidence_pin, policy_pin, sealed, max(times.values()), status)
+        record, sealed, status, ocsp_hash = _verify(data, identity, policy_pin, observed, keys, revoked)
+    return History(identity, record.tip, evidence_pin, policy_pin, sealed, max(times.values()), status, ocsp_hash)
 
 def load_trust(raw, *, expected_pin, identity):
     """Authenticate the entire separate review policy before reading any keys."""

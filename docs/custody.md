@@ -104,12 +104,20 @@ The returned History describes past verification only. This rehearsal has no arc
 
 ## Preserving software timestamp revocation evidence
 
-New archives require one issuer-signed DER certificate revocation list (CRL) for the dedicated test TSA. The archive captures the exact bytes with the original policy and software delivery evidence. Provide crl= to pack. OpenSSL parses the DER input, checks its round trip and converts only the list to PEM. The check uses the pinned root and -crl_check for the timestamp signer on both timestamp responses, at collection and each authenticated historical observation. A missing, foreign, invalid, stale or revoking list blocks new archival verification.
+New archives require one issuer-signed DER certificate revocation list (CRL) for the dedicated test TSA. The archive captures the exact bytes with the original policy and software delivery evidence. Pass crl= and ocsp=(query, response) to pack. OpenSSL parses the DER input, checks its round trip and converts only the list to PEM. The check uses the pinned root and -crl_check for the timestamp signer on both timestamp responses, at collection and each authenticated historical observation. A missing, foreign, invalid, stale or revoking list blocks new archival verification.
 
-History.revocation_evidence reports the SHA-256 of the checked list. Its scope is the test TSA leaf at the signed observation time. It cannot establish current status. Preserve later lists separately. Never replace a signed snapshot. Existing four-field archives are inspection-only and continue to report unavailable. No retrospective CRL is inferred for them. The fixture does not cover OCSP, indirect lists, delta lists or multi-level issuing chains.
+History.revocation_evidence reports the SHA-256 of the checked list. Its scope is the test TSA leaf at the signed observation time. It cannot establish current status. Preserve later lists separately. Never replace a signed snapshot. Existing four-field archives are inspection-only and continue to report unavailable. No retrospective CRL is inferred for them. The fixture does not cover delegated responders, indirect lists, delta lists or multi-level issuing chains.
 
 ## Independent review policy owner
 
 The detached policy profile in offline.trust binds the original externally pinned policy to a separate Ed25519 operator key and a versioned chain. Keep the owner key, approved initial hash and latest head outside evidence storage. Authenticate the owner separately from the signed files. The owner reviews exact bytes before endorsing each version. The owner key cannot serve as a custodian or reviewer. Supply the ordered versions to verify_policy and pass its result to inspect_history.
 
 Updates may only add revoked key fingerprints. They cannot rebind evidence, change the identity, replace keys or remove previous denials. Keep earlier signed versions for replay. Reject missing or outdated versions and any mismatch against the independent head. If the owner or head is unavailable, stop and reconcile with the operator. Do not select an older chain or enroll a replacement key from archived data. A separate host administrator and durable key service are outside this exercise.
+
+## Offline OCSP profile
+
+Capture the original SHA-256 OCSP request and issuer-signed response in DER. Both timestamps must embed the same single test TSA certificate. OpenSSL verifies the response against the pinned issuer. The request and reply must agree on the nonce and identify that certificate. Require one good status with thisUpdate <= producedAt <= observation < nextUpdate and a validity window of at most 24 hours. There is no network fallback. History.ocsp_sha256 identifies the response or reports unavailable for older records. Neither archived status source certifies present validity.
+
+## Planned owner transfer
+
+After an initial signed policy, prepare transfer_statement with the identity, next version, previous head and both public keys. Each operator signs the identical bytes under TRANSFER. Insert Transfer(successor, release, acceptance) into the history and independently record the statement SHA-256 as the new head. Replay from the original owner and initial pin. Only the successor can authorize the next update. All prior denials remain in effect and former owners cannot return. Use a fresh key outside the custody and review roles. Missing or compromised owner keys require separate recovery procedures outside this profile.

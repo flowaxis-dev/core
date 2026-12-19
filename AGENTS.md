@@ -36,3 +36,5 @@ Use a dedicated test TSA root and three distinct public keys for terminal escrow
 Keep historical inspection isolated from live pipeline verification. Require prior current-time validation, authenticated observation times and an independently pinned review policy. Never enroll expired artifacts or infer a clean revocation history from missing records.
 
 Require a verified issuer CRL for new software timestamp archives. Preserve legacy evidence as unavailable for issuer status. Keep independent review policy pins and signed history outside the evidence store. Never modify a closed snapshot to add later status.
+
+Keep both original OCSP DER messages alongside the mandatory CRL. Preserve unavailable status for legacy archives. Require both owners to sign planned transfers and pin the latest head independently. Never infer recovery authority from the archive.
