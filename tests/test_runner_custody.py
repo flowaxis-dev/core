@@ -1,0 +1,69 @@
+from dataclasses import replace
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+import zipfile
+
+from integration.runner_custody import REPO, ROOT, context, decode, encode, issue, receive
+
+
+class RunnerTests(unittest.TestCase):
+    def setUp(self):
+        self.env = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_REPOSITORY="flowaxis-dev/core",
+                        GITHUB_REPOSITORY_ID=str(REPO), RUNNER_ENVIRONMENT="github-hosted",
+                        GITHUB_WORKFLOW_REF="flowaxis-dev/core/.github/workflows/check.yml@refs/pull/1/merge",
+                        GITHUB_REF="refs/pull/1/merge", REVIEWED_SHA="a"*40,
+                        GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="1")
+        self.event = dict(pull_request=dict(number=1, head=dict(repo=dict(id=REPO)),
+                                            base=dict(repo=dict(id=REPO), ref="release/0.1.0")))
+        self.origin = self.resolve()
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as archive:
+            entry = zipfile.ZipInfo("handler.py")
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            archive.writestr(entry, (ROOT / "app/handler.py").read_bytes())
+        self.payload = buf.getvalue()
+
+    def resolve(self, **changes):
+        return context(dict(self.env, **changes), self.event, "a"*40, "b"*40)
+
+    def produce(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            return issue(self.origin, self.payload, Path(tmp), 100)
+
+    def test_policy(self):
+        for key in self.env:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.resolve(**{key: "wrong"})
+        self.event["pull_request"]["head"]["repo"]["id"] += 1
+        self.assertRaises(ValueError, self.resolve)
+
+    def test_refuse_before_signing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertRaises(ValueError, issue, self.origin, b"other", Path(tmp), 100)
+            self.assertFalse(list(Path(tmp).iterdir()))
+        for value in ("", "A"*16385, "***"):
+            self.assertRaises(ValueError, decode, value)
+
+    def test_cold_receive_and_no_overwrite(self):
+        blob, control = self.produce()
+        with tempfile.TemporaryDirectory() as tmp:
+            args = self.origin, blob, control, Path(tmp), 101
+            self.assertEqual(receive(*args), self.payload)
+            self.assertRaises(FileExistsError, receive, *args)
+
+    def test_reject_substitution_and_replay(self):
+        blob, control = self.produce()
+        other = json.loads(decode(self.produce()[1]))
+        policy = json.loads(decode(control))
+        policy["trusted_key"] = other["trusted_key"]
+        for origin, data, pin in [
+                (self.origin, encode(decode(blob) + b"extra"), control),
+                (self.origin, blob, encode(json.dumps(policy).encode())),
+                (replace(self.origin, attempt=2), blob, control),
+                (replace(self.origin, run=124), blob, control)]:
+            with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
+                receive(origin, data, pin, Path(tmp), 101)

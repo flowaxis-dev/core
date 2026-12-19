@@ -11,7 +11,7 @@
   "adapters": {
     "runtime-go": "226376aaf7205f2a1fb63755eb24f4d35e32eeb4",
     "iac-opentofu": "76c9d42fbc88ec7a2ba7194dd01876c3a5ec3512",
-    "cloud-aws": "0549312f4fde8bf0aeacc99eba10422ce569d131",
+    "cloud-aws": "04e3164efc2d6c25064c7c9222dc28c818e27a22",
     "runtime-python": "ff36e850e7400fd2dd27cd7d9df5cba92caa04ba",
     "iac-terraform": "a3e6d814351aab04bdd9f6bfcab3664096e3be1e"
   },

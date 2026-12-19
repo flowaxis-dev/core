@@ -6,7 +6,7 @@ runs:
     - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       with:
         repository: flowaxis-dev/cloud-aws
-        ref: 0549312f4fde8bf0aeacc99eba10422ce569d131
+        ref: 04e3164efc2d6c25064c7c9222dc28c818e27a22
         path: adapters/cloud-aws
         persist-credentials: false
     - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
