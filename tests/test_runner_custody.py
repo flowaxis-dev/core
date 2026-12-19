@@ -67,3 +67,23 @@ class RunnerTests(unittest.TestCase):
                 (replace(self.origin, run=124), blob, control)]:
             with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
                 receive(origin, data, pin, Path(tmp), 101)
+
+    def test_runner_workflow(self):
+        import yaml
+        workflows = Path(".github/workflows")
+        caller = yaml.safe_load((workflows / "check.yml").read_bytes())["jobs"]
+        self.assertIn("custody", caller["flowaxis-merge"]["needs"])
+        self.assertEqual(caller["custody"]["uses"],
+                         "flowaxis-dev/core/.github/workflows/custody.yml@73cabb08ca57849167e14c92b32122ac56fc1cc3")
+        workflow = yaml.safe_load((workflows / "custody.yml").read_bytes())
+        jobs = workflow["jobs"]
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        self.assertEqual(jobs["relay"]["permissions"], {})
+        self.assertEqual(workflow["env"]["REVIEWED_SHA"], "bcca059d4ff11bad1f4a104dc4318689728e4196")
+        for name in ("issuer", "receive"):
+            job = jobs[name]
+            self.assertNotIn("permissions", job)
+            checkout = job["steps"][0]["with"]
+            self.assertEqual(checkout, {"ref": "${{ env.REVIEWED_SHA }}", "persist-credentials": False})
+        self.assertEqual(jobs["receive"]["steps"][-1]["env"], {
+            "BLOB": "${{ needs.relay.outputs.blob }}", "CONTROL": "${{ needs.issuer.outputs.control }}"})

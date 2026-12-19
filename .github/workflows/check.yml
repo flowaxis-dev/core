@@ -92,7 +92,7 @@ jobs:
   custody:
     permissions:
       contents: read
-    uses: flowaxis-dev/core/.github/workflows/custody.yml@201630e49504d6f69ced71eef0268fb9e1fabd17
+    uses: flowaxis-dev/core/.github/workflows/custody.yml@73cabb08ca57849167e14c92b32122ac56fc1cc3
   flowaxis-merge:
     needs: [check, review, integration, delivery-simulation, release-simulation, main-simulation, custody]
     if: always()
