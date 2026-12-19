@@ -33,3 +33,5 @@ F7 in review — validate the exact merge candidate and secret scan before enabl
 - Container-isolated worker, checkpoint outside coordinated snapshots and signed time sessions in offline review. Qualify a separately administered checkpoint, external time authority and recovery from an interrupted checkpoint before live use.
 
 - Delegated append-only checkpoint and external UTC input under offline review. Qualify independently administered receipt escrow, authenticated UTC provenance and interrupted commit reconciliation.
+
+- Two-of-three terminal receipt recovery and offline RFC 3161 verification in review. Qualify independent operators, traceable UTC, root lifecycle, revocation and long-term evidence preservation before live use.

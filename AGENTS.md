@@ -30,3 +30,5 @@ Require a separately pinned witness on new retention operations. Exercise stale 
 For the isolated worker, read docs/custody.md. Preserve the private supervisor pipe, independent time key and checkpoint. Test clock replay, drift, expiry, interrupted state and coordinated rollback. Do not mount the archive or private keys in the worker.
 
 Keep delegated checkpoint state and time signing keys off the worker. Require an independently pinned journal tip, a bounded external UTC sample and fail-closed acknowledgements. Test stale writers and restoration of the journal itself.
+
+Use a dedicated test TSA root and three distinct public keys for terminal escrow. Never enroll keys from a recovery bundle, reuse closed identities or treat archived UTC evidence as live time. Keep private material and production endpoints out of tests.

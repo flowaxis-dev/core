@@ -54,3 +54,5 @@ The retention controller now requires a separate witness for new slots. A pre-wi
 The isolated worker independently validates signed tickets and session time. A separate checkpoint records witness state and a time floor. The private network-disabled container exercise rejected a coordinated archive and witness restore. The time source and three stores remain under one host administrator.
 
 The delegated worker has no journal mount. A separate owner verifies the journal history and prior receipt. Time grants derive from an out-of-band UTC sample with a bounded monotonic lifetime. Local tests exercise rollback, time source loss, stale writers and denied acknowledgements. See [custody](custody.md).
+
+The optional closed-receipt profile verifies a nonce-bound time response and a separate terminal timestamp. Local tests covered all custodian pairs, key aliases, equivocation, stale responses and wrong trust roots. Private rehearsal recovered a closed receipt without opening the supervisor journal. See [custody](custody.md).

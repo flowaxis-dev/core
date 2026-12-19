@@ -14,15 +14,16 @@ from tools.signed_evidence import sign_message
 
 class Sample:
     """One bounded UTC sample from a trusted source, never from a client request."""
-    def __init__(self, epoch):
+    def __init__(self, epoch, *, deadline=None):
         if type(epoch) is not int or epoch <= 0:
             raise ValueError("invalid UTC sample")
         self.epoch = epoch
         self.start = time.monotonic()
+        self.deadline = deadline
 
     def now(self):
         elapsed = time.monotonic() - self.start
-        if not 0 <= elapsed < LEASE:
+        if not 0 <= elapsed < LEASE or (self.deadline is not None and self.start + elapsed >= self.deadline):
             raise ValueError("UTC sample expired")
         return self.epoch + int(elapsed)
 
