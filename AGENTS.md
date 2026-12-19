@@ -42,3 +42,5 @@ Keep both original OCSP DER messages alongside the mandatory CRL. Preserve unava
 For delegated OCSP retain the DER signer certificate and verify its authorization and issuer CRL at observation. Keep the emergency guardian pair independently pinned outside the archive. Require both signatures and successor acceptance. Never replace unavailable guardians from supplied evidence.
 
 For archive timestamps use offline.renewal on a verified closed history. Pin the ordered archive roots and latest head separately. Never extend an expired status window, replace old evidence or use archive timestamps to grant live clock or deployment rights.
+
+For archive migration keep all original bytes, rebuild coverage from review and replay, and never downgrade a SHA-384 chain. Authenticate the reference operator and latest receipt independently. Keep operator keys and private reference records outside the archive and CI.

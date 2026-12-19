@@ -143,4 +143,16 @@ Use offline.renewal.review with the original archive, accepted signed observatio
 3. Before the previous certificate, CRL or OCSP status expires, repeat with a fresh request. Each successor binds the previous head, sequence and selected root. The previous status must still verify at the successor timestamp. Preserve old records and root pins in order. Stop on a gap.
 4. For historical inspection start from review again and call replay with every seal, the ordered trusted roots and the independently pinned expected_head. A historical read does not refresh validity. Never use the final digest from the unverified bundle as the expected head.
 
-This local profile uses SHA-256 throughout. It exercises timestamp renewal with short-lived test status and does not implement migration to another hash algorithm, external pin storage or production clock certification.
+The original format defaults to SHA-256. New archive timestamps can migrate as described below. The local test does not certify production clocks.
+
+## Migrating an archive to SHA-384
+
+Start with review and replay every earlier seal using the previously authenticated roots and head. Preserve original bytes. During replay the verifier also computes SHA-384 over the software evidence, review signatures and each prior root, timestamp exchange, CRL and OCSP exchange. A legacy head alone is insufficient.
+
+Before the current status expires, call request(root, "sha384") and use Seal with algorithm="sha384". The timestamp imprint covers the prior head, recomputed SHA-384 commitment, algorithm, next version and root digest. The new head uses SHA-384. Set the same algorithm explicitly for all later renewals. Older six-field seals retain their implicit SHA-256 profile and exact historical heads. Software identifiers, policy pins, original signatures and OCSP identifiers retain their existing formats.
+
+## Separate reference operator
+
+Use offline.references.statement for each verified archive version. The first previous receipt is empty. Thereafter use receipt(previous_statement). Have an independent operator compare the identity, approved policy head, prior receipt, version, algorithm, root digest and archive commitments with its own records before signing the exact message under offline.references.DOMAIN. Store the statement and signature outside the archive. Preserve the Ed25519 operator key and latest receipt digest through separately trusted channels. Never take either from the bundle being checked.
+
+Call inspect_references with the verified review policy, ordered roots and seals, ordered (message, signature) records, trusted operator public key and expected_receipt. The verifier authenticates the root digest before using that root and reconstructs every statement. Missing, reordered or stale records block inspection. Stop if the operator or latest receipt cannot be authenticated. A coordinated restore of all independent pins and data is outside this model. The offline rehearsal separates processes and directories under one host administrator.

@@ -12,7 +12,7 @@ from offline.timestamp import POLICY, TimeRequest, openssl, request_stamp, verif
 from tools.signed_evidence import sign_message
 
 
-def authority(path):
+def authority(path, *, digest="sha256"):
     """Disposable local TSA. Keep its private material in the test directory only."""
     args = ("req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes")
     openssl(path, *args, "-x509", "-days", "2", "-subj", "/CN=Test Root",
@@ -30,9 +30,9 @@ default_tsa = signer
 serial = serial
 signer_cert = tsa.pem
 signer_key = tsa.key
-signer_digest = sha256
+signer_digest = {digest}
 default_policy = {POLICY}
-digests = sha256
+digests = {digest}
 ordering = no
 tsa_name = yes
 ess_cert_id_chain = no

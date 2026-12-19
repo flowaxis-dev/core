@@ -1,6 +1,6 @@
 """RFC 3161 with an operator-pinned TSA root. No network or signer in this module."""
 from datetime import datetime, timezone
-from hashlib import sha256
+from hashlib import sha256, sha384
 from pathlib import Path
 import re
 import subprocess
@@ -20,12 +20,18 @@ def openssl(directory, *args):
     return result.stdout
 
 
-def verify_stamp(message, response, root, *, query=None):
+def _digest(message, algorithm):
+    if algorithm not in ("sha256", "sha384"):
+        raise ValueError("unsupported timestamp digest")
+    return (sha384 if algorithm == "sha384" else sha256)(message).hexdigest()
+
+
+def verify_stamp(message, response, root, *, query=None, algorithm="sha256"):
     """Live verification always uses current certificate validity."""
-    return _verify_at(message, response, root, query=query, observed=None)
+    return _verify_at(message, response, root, query=query, observed=None, algorithm=algorithm)
 
 
-def _verify_at(message, response, root, *, observed, query=None, crl=None):
+def _verify_at(message, response, root, *, observed, query=None, crl=None, algorithm="sha256"):
     if not 0 < len(response) <= 65536 or root.count(b"-----BEGIN CERTIFICATE-----") != 1:
         raise ValueError("invalid timestamp inputs")
     with tempfile.TemporaryDirectory() as tmp:
@@ -48,11 +54,13 @@ def _verify_at(message, response, root, *, observed, query=None, crl=None):
             if type(observed) is not int or observed <= 0:
                 raise ValueError("invalid observation time")
             verify += ("-attime", str(observed))
-        openssl(tmp, *verify, "-digest", sha256(message).hexdigest())
+        openssl(tmp, *verify, "-digest", _digest(message, algorithm))
         if query is not None:
             (directory / "request.tsq").write_bytes(query)
             openssl(tmp, *verify, "-queryfile", "request.tsq")
         report = openssl(tmp, "ts", "-reply", "-in", "response.tsr", "-text").decode("ascii")
+    if f"Hash Algorithm: {algorithm}" not in report.splitlines():
+        raise ValueError("unexpected timestamp digest")
     if f"Policy OID: {POLICY}" not in report.splitlines():
         raise ValueError("unexpected timestamp policy")
     match = re.search(r"^Time stamp: (\w{3} +\d+ \d\d:\d\d:\d\d)(?:\.\d+)? (\d{4}) GMT$",
@@ -87,7 +95,7 @@ class TimeRequest:
         return Sample(epoch, deadline=deadline)
 
 
-def request_stamp(message):
+def request_stamp(message, *, algorithm="sha256"):
     with tempfile.TemporaryDirectory() as tmp:
-        return openssl(tmp, "ts", "-query", "-sha256", "-digest", sha256(message).hexdigest(),
+        return openssl(tmp, "ts", "-query", "-" + algorithm, "-digest", _digest(message, algorithm),
                        "-tspolicy", POLICY, "-cert")

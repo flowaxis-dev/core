@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from offline.archive import attest, inspect_history, pack, load_trust
 from offline.escrow import Final, DOMAIN as FINAL_DOMAIN
+from offline import references
 from offline.renewal import Seal, replay, review
 from offline.timestamp import TimeRequest, _verify_at, request_stamp, verify_stamp
 from offline.witness import key_id
@@ -31,10 +32,11 @@ class HistoryTests(unittest.TestCase):
         response = stamp(path, clock.query)
         cls.token = stamp(path, request_stamp(cls.record.message()))
         keys = {}
-        for name in "abcdef":
+        for name in "abcdefg":
             subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test",
                             "-f", str(path / name)], check=True)
             keys[name] = (path / (name + ".pub")).read_text()
+        cls.operator = keys["g"]
         cls.custodians = {k: keys[k] for k in "abc"}
         cls.reviewers = {k: keys[k] for k in "def"}
         copies = [(k, cls.record, cls.token, sign_message(cls.record.statement(cls.token),
@@ -154,6 +156,55 @@ class HistoryTests(unittest.TestCase):
         self.assertRaises(ValueError, replay, self.reviewed("c"*64), seals,
                           roots=roots, expected_head=current.head)
 
+    def test_migration_covers_legacy_bytes_and_forbids_downgrade(self):
+        original = self.reviewed()
+        current = original
+        roots, seals = [], []
+        for algorithm in ("sha256", "sha384", "sha384"):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp)
+                root = authority(path, digest=algorithm)
+                seal = issue_seal(path, current, root, algorithm)
+                current = current.append(root, seal)
+                roots.append(root)
+                seals.append(seal)
+        self.assertEqual(len(current.head), 96)
+        self.assertEqual(current, replay(original, seals, roots=roots, expected_head=current.head))
+        self.assertRaises(ValueError, current.request, root, "sha256")
+        self.assertRaises(ValueError, current.request, root, "unknown")
+        self.assertRaises(ValueError, replay, replace(original, coverage="0"*96), seals,
+                          roots=roots, expected_head=current.head)
+        seals[1] = replace(seals[1], algorithm="sha256")
+        self.assertRaises(ValueError, replay, original, seals, roots=roots, expected_head=current.head)
+
+    def test_detached_reference_custody(self):
+        current = self.reviewed()
+        records, roots, seals = [], [], []
+        previous = ""
+        for digest in ("sha256", "sha384"):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp)
+                root = authority(path, digest=digest)
+                seal = issue_seal(path, current, root, digest)
+                current = current.append(root, seal)
+                msg = references.statement(self.record.identity, "b"*64, previous, current)
+                records.append((msg, sign_message(msg, self.path / "g", references.DOMAIN)))
+                roots.append(root)
+                seals.append(seal)
+                previous = references.receipt(msg)
+
+        def inspect(**changes):
+            args = dict(trust=self.control, policy_head="b"*64, roots=roots, seals=seals,
+                        records=records, operator=self.operator, expected_receipt=previous)
+            return references.inspect_references(self.data, self.approvals, **dict(args, **changes))
+
+        self.assertEqual(current, inspect())
+        for changes in (dict(records=records[::-1]), dict(roots=roots[::-1]),
+                        dict(operator=self.reviewers["d"]), dict(operator=self.custodians["a"]),
+                        dict(roots=roots[:1], seals=seals[:1], records=records[:1]),
+                        dict(records=[(msg, records[0][1])]), dict(expected_receipt="0"*96)):
+            self.assertRaises(ValueError, inspect, **changes)
+
     def test_original_authority_cannot_seal_archive(self):
         archive = self.reviewed()
         seal = issue_seal(self.path, archive, self.root)
@@ -186,10 +237,10 @@ class HistoryTests(unittest.TestCase):
                 check.assert_called_once_with(first, archive._message(root), root, late.epoch)
 
 
-def issue_seal(path, archive, root):
+def issue_seal(path, archive, root, algorithm="sha256"):
     crl = issue_crl(path)
     request, reply = issue_status(path)
-    query = archive.request(root)
+    query = archive.request(root, algorithm)
     token = stamp(path, query)
-    epoch = verify_stamp(archive._message(root), token, root, query=query)
-    return Seal(epoch, query, token, crl, request, reply)
+    epoch = verify_stamp(archive._message(root, algorithm), token, root, query=query, algorithm=algorithm)
+    return Seal(epoch, query, token, crl, request, reply, algorithm)

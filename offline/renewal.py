@@ -1,6 +1,6 @@
 """Detached timestamps for already reviewed software delivery archives."""
 from dataclasses import dataclass
-from hashlib import sha256
+from hashlib import sha256, sha384
 import json
 from pathlib import Path
 import re
@@ -39,11 +39,13 @@ class Seal:
     crl: bytes
     request: bytes
     reply: bytes
+    algorithm: str = "sha256"
 
     def check(self, message, root, observed):
         if not self.crl or not 0 < len(self.query) <= 8192:
             raise ValueError("missing archive status or request")
-        epoch = _verify_at(message, self.token, root, query=self.query, crl=self.crl, observed=observed)
+        epoch = _verify_at(message, self.token, root, query=self.query, crl=self.crl, observed=observed,
+                           algorithm=self.algorithm)
         if epoch != self.epoch:
             raise ValueError("unexpected archive timestamp")
         verify_status(root, (self.token,), self.request, self.reply, observed=observed)
@@ -54,14 +56,19 @@ class Archive:
     head: str
     epoch: int
     source_keys: frozenset
+    coverage: str
     version: int = 0
     last: tuple = ()
 
-    def _message(self, root):
+    def _message(self, root, algorithm="sha256"):
+        if algorithm == "sha384":
+            return _encode(algorithm, self.version + 1, self.head, self.coverage, sha384(root).hexdigest())
+        if algorithm != "sha256" or (self.last and self.last[0].algorithm != "sha256"):
+            raise ValueError("unsupported archive algorithm or downgrade")
         return _encode(self.version + 1, self.head, sha256(root).hexdigest())
 
-    def request(self, root):
-        return request_stamp(self._message(root))
+    def request(self, root, algorithm="sha256"):
+        return request_stamp(self._message(root, algorithm), algorithm=algorithm)
 
     def append(self, root, seal):
         """Accept a fresh response before publishing its new head independently."""
@@ -70,7 +77,7 @@ class Archive:
             raise ValueError("stale or future archive timestamp")
         result = self._advance(root, seal)
         if now != seal.epoch:
-            seal.check(self._message(root), root, now)
+            seal.check(self._message(root, seal.algorithm), root, now)
         return result
 
     def _advance(self, root, seal):
@@ -79,14 +86,19 @@ class Archive:
         if self.last:
             previous, message, issuer = self.last
             previous.check(message, issuer, seal.epoch)
-        message = self._message(root)
+        message = self._message(root, seal.algorithm)
         seal.check(message, root, seal.epoch)
         if self.source_keys & _keys(root, seal.token):
             raise ValueError("archive authority overlaps original timestamp authority")
-        hashes = [sha256(value).hexdigest() for value in
-                  (message, seal.query, seal.token, seal.crl, seal.request, seal.reply)]
-        head = sha256(_encode(seal.epoch, hashes)).hexdigest()
-        return Archive(head, seal.epoch, self.source_keys, self.version + 1, (seal, message, root))
+        # Recompute over original bytes during replay, including legacy roots and status.
+        values = (message, seal.query, seal.token, seal.crl, seal.request, seal.reply)
+        covered = [sha384(value).hexdigest() for value in (root, *values)]
+        coverage = sha384(_encode(self.coverage, seal.algorithm, seal.epoch, covered)).hexdigest()
+        head = coverage
+        if seal.algorithm == "sha256":
+            hashes = [sha256(value).hexdigest() for value in values]
+            head = sha256(_encode(seal.epoch, hashes)).hexdigest()
+        return Archive(head, seal.epoch, self.source_keys, coverage, self.version + 1, (seal, message, root))
 
 
 def review(data, approvals, *, trust, policy_head):
@@ -99,7 +111,9 @@ def review(data, approvals, *, trust, policy_head):
     root = json.loads(_decode(policy))["root"].encode("ascii")
     reviews = sorted((name, epoch, sha256(sig).hexdigest()) for name, epoch, sig in approvals)
     message = _encode(history.identity, history.evidence_sha256, history.policy_sha256, policy_head, reviews)
-    return Archive(sha256(message).hexdigest(), history.checked, _keys(root, _decode(token)))
+    signatures = sorted((name, epoch, sha384(sig).hexdigest()) for name, epoch, sig in approvals)
+    coverage = sha384(_encode(history.identity, sha384(data).hexdigest(), policy_head, signatures)).hexdigest()
+    return Archive(sha256(message).hexdigest(), history.checked, _keys(root, _decode(token)), coverage)
 
 
 def replay(archive, seals, *, roots, expected_head):
