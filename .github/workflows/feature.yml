@@ -1,0 +1,241 @@
+name: Feature
+on:
+  workflow_call:
+    inputs:
+      fixture:
+        type: string
+        default: ''
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: feature-${{ github.repository }}-${{ github.ref }}-${{ inputs.fixture }}
+  cancel-in-progress: true
+env:
+  ROOT: src/${{ inputs.fixture }}
+  SOURCE_BRANCH: ${{ github.head_ref || github.ref_name }}
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    outputs:
+      kind: ${{ steps.contract.outputs.kind }}
+      arch: ${{ steps.contract.outputs.arch }}
+      build: ${{ steps.contract.outputs.build }}
+      test: ${{ steps.contract.outputs.test }}
+      infra: ${{ steps.contract.outputs.infra }}
+      config: ${{ steps.contract.outputs.config }}
+      locks: ${{ steps.contract.outputs.locks }}
+      tree: ${{ steps.contract.outputs.tree }}
+    steps:
+      - name: Restrict event and fixture selection
+        env:
+          EVENT: ${{ github.event_name }}
+          FIXTURE: ${{ inputs.fixture }}
+        run: |
+          case "$EVENT" in
+            push) test "$GITHUB_REF_TYPE" = branch ;;
+            pull_request) test "$GITHUB_BASE_REF" != main ;;
+            *) exit 1 ;;
+          esac
+          if [ -n "$FIXTURE" ]; then
+            test "$GITHUB_REPOSITORY" = flowaxis-dev/core
+            case "$FIXTURE" in examples/aws-lambda|examples/aws-ecs) ;; *) exit 1 ;; esac
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: src
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: flowaxis-dev/core
+          ref: d89fafe2cce65b22a5c17478df71249a55c39f9f
+          path: library
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install --only-binary=:all: --require-hashes -r library/ci-linux-py312.lock
+      - id: contract
+        run: |
+          echo "tree=$(git -C src rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+          cd library
+          python -m tools.feature "../$ROOT"
+  build:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    outputs:
+      digest: ${{ steps.verify.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: src
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: flowaxis-dev/runtime-go
+          ref: 226376aaf7205f2a1fb63755eb24f4d35e32eeb4
+          path: runtime
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Run native tests or cross-build
+        env:
+          PHASE_JSON: ${{ needs.source.outputs.build }}
+          WORK: ${{ fromJSON(needs.source.outputs.build)['working-directory'] }}
+        run: python3 runtime/tools/package_go.py "$ROOT/$WORK" "$RUNNER_TEMP/build.zip" --stage build
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: flowaxis-dev/core
+          ref: d89fafe2cce65b22a5c17478df71249a55c39f9f
+          path: library
+          persist-credentials: false
+      - id: verify
+        env:
+          ARCH: ${{ needs.source.outputs.arch }}
+        run: |
+          digest=$(python3 library/tools/validate_zip.py "$RUNNER_TEMP/build.zip" --arch "$ARCH")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+  test:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: src
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: flowaxis-dev/runtime-go
+          ref: 226376aaf7205f2a1fb63755eb24f4d35e32eeb4
+          path: runtime
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Run native tests or cross-build
+        env:
+          PHASE_JSON: ${{ needs.source.outputs.test }}
+          WORK: ${{ fromJSON(needs.source.outputs.test)['working-directory'] }}
+        run: python3 runtime/tools/package_go.py "$ROOT/$WORK" "$RUNNER_TEMP/report.jsonl" --stage test
+
+  docker:
+    needs: source
+    if: needs.source.outputs.kind == 'oci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: src
+          persist-credentials: false
+      - id: image
+        env:
+          ARCH: ${{ needs.source.outputs.arch }}
+        run: |
+          cd "$ROOT/app"
+          docker buildx build --platform "linux/$ARCH" --file Dockerfile --load --tag flowaxis:check .
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' flowaxis:check)" = "linux/$ARCH"
+          id=$(docker image inspect --format '{{.Id}}' flowaxis:check)
+          echo "digest=${id#sha256:}" >> "$GITHUB_OUTPUT"
+  validate:
+    needs: [source, build, test, docker]
+    if: always() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: flowaxis-dev/core
+          ref: d89fafe2cce65b22a5c17478df71249a55c39f9f
+          path: library
+          persist-credentials: false
+      - name: Enforce required results before OpenTofu
+        env:
+          KIND: ${{ needs.source.outputs.kind }}
+          SOURCE: ${{ needs.source.result }}
+          BUILD: ${{ needs.build.result }}
+          TEST: ${{ needs.test.result }}
+          DOCKER: ${{ needs.docker.result }}
+        run: |
+          cd library
+          python3 - <<'PY'
+          import os
+          from tools.gate import check
+          check(os.environ["KIND"], {job: os.environ[job.upper()] for job in ("source","build","test","docker")})
+          PY
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: src
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: flowaxis-dev/iac-opentofu
+          ref: 72a8595028e1c799f1d0964569e4f48b650cc95a
+          path: iac
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
+        with:
+          tofu_version: '1.11.8'
+          tofu_wrapper: false
+      - name: Validate without a backend
+        env:
+          INFRA: ${{ needs.source.outputs.infra }}
+        run: python3 iac/tools/validate.py "$ROOT/$INFRA"
+  preview:
+    needs: [source, build, test, docker, validate]
+    if: always() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Require completed validation
+        env:
+          STATUS: ${{ needs.validate.result }}
+        run: test "$STATUS" = success
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: flowaxis-dev/core
+          ref: d89fafe2cce65b22a5c17478df71249a55c39f9f
+          path: library
+          persist-credentials: false
+      - name: Check existing promotion without writing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ vars.FLOWAXIS_RELEASE }}
+        run: python3 library/tools/gate.py
+      - name: Record ephemeral evidence
+        env:
+          KIND: ${{ needs.source.outputs.kind }}
+          ARCH: ${{ needs.source.outputs.arch }}
+          ZIP: ${{ needs.build.outputs.digest }}
+          IMAGE: ${{ needs.docker.outputs.digest }}
+          TREE: ${{ needs.source.outputs.tree }}
+          CONFIG: ${{ needs.source.outputs.config }}
+          LOCKS: ${{ needs.source.outputs.locks }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          e = os.environ
+          digest = e["ZIP"] if e["KIND"] == "zip" else e["IMAGE"]
+          if not re.fullmatch("[0-9a-f]{64}", digest):
+              raise SystemExit("missing artifact identity")
+          record = {k: e[k] for k in ("GITHUB_REPOSITORY_ID", "GITHUB_SHA", "GITHUB_RUN_ID",
+                    "GITHUB_RUN_ATTEMPT", "TREE", "CONFIG", "KIND", "ARCH")}
+          record.update(locks=json.loads(e["LOCKS"]), sha256=digest, go="1.27.5", tofu="1.11.8",
+                        adapters={"core":"d89fafe2cce65b22a5c17478df71249a55c39f9f","runtime-go":"226376aaf7205f2a1fb63755eb24f4d35e32eeb4","iac-opentofu":"72a8595028e1c799f1d0964569e4f48b650cc95a"})
+          with open(e["GITHUB_STEP_SUMMARY"], "a") as out:
+              print("    " + json.dumps(record, ensure_ascii=True), file=out)
+          PY

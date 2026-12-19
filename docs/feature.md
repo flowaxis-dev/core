@@ -1,0 +1,15 @@
+# Feature integration preview
+
+The reusable workflow in .github/workflows/feature.yml runs on a consumer push or pull request via workflow_call. Use a reviewed Core commit and grant only contents and pull-requests read. Leave fixture empty. Core's own release PR matrix selects examples/aws-lambda and examples/aws-ecs. The caller selects the event. Feature admits feature/**, fix, fix/** and dev/**. Pull requests run against the candidate merge SHA.
+
+1. Source checks out the caller at github.sha with Git credentials removed. It loads the root pipeline.yaml, validates the Go 1.27.5 and OpenTofu 1.11.8 profile, checks paths, and emits phase-specific JSON and input digests. The caller cannot choose the adapter checkout refs.
+2. Separate runners build the Linux binary and run mandatory native Go tests. The runtime accepts locked public dependencies and uses the public Go proxy. The script sandbox is separate from native test execution. Use disposable runners only. The test report is JSON lines local to that runner.
+3. The ZIP path checks the executable bootstrap and computes SHA-256. OCI additionally requires a real Buildx build with app/Dockerfile and context app/. The image is loaded only on the runner. Its local image ID identifies its configuration, not a registry manifest. The Go binary check is independent of the Dockerfile.
+4. The result gate accepts a skipped Docker job only for ZIP. It requires successful source, build and tests before backend-free OpenTofu validation. Network access for public tools, modules, images and providers may be needed. Never pass credentials or a state file. The examples use no providers.
+5. The preview reads branch names and open PRs. Zero eligible releases fails. A single release/X.Y.Z is selected automatically. Set the trusted repository variable FLOWAXIS_RELEASE when multiple destinations exist. A matching same-repository head and base yields reuse. Otherwise the result is create. Neither result writes to GitHub.
+
+A successful run records revision, tree, repository, run, attempt, architecture, input hashes, adapter pins and artifact identity in the step summary. Artifacts expire with their runners. This summary cannot authorize publication or deployment. No OIDC request, cloud publisher, real plan, apply, deploy or tag is part of this workflow.
+
+## Maintaining the pins
+
+Update the helper commit and adapter SHAs in feature.yml together with the evidence fields. The Core checkout is a separate immutable revision containing tools and contracts. Changing the caller branch alone does not update those tools. Qualify the new pins on both PR fixtures before release. Re-run the full workflow after a pin or input change. A runner-local build and the read-only preview do not establish trusted provenance for Release.
