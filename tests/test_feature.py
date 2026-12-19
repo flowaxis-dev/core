@@ -1,0 +1,50 @@
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+
+from tools.feature import prepare
+from tools.gate import check, preview
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+class FeatureTests(unittest.TestCase):
+    def test_routes(self):
+        for fixture, kind in [("aws-lambda", "zip"), ("aws-ecs", "oci")]:
+            result = prepare(EXAMPLES / fixture, "feature/api")
+            self.assertEqual(result["kind"], kind)
+            self.assertIn("app/go.mod", result["locks"])
+            self.assertEqual(result["test"]["working-directory"], "app")
+        with self.assertRaises(ValueError):
+            prepare(EXAMPLES / "aws-lambda", "main")
+
+    def test_fail_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = shutil.copytree(EXAMPLES / "aws-ecs", Path(tmp) / "consumer")
+            (root / "app/Dockerfile").rename(root / "app/other")
+            with self.assertRaisesRegex(ValueError, "Dockerfile"):
+                prepare(root, "fix")
+            config = root / "pipeline.yaml"
+            config.write_text(config.read_text().replace("opentofu", "terraform"))
+            with self.assertRaisesRegex(ValueError, "version"):
+                prepare(root, "dev/api")
+
+    def test_required_results(self):
+        for kind, docker in [("zip", "skipped"), ("oci", "success")]:
+            results = dict(source="success", build="success", test="success", docker=docker)
+            check(kind, results)
+            for job in results:
+                for status in ("cancelled", "failure", "skipped", "success"):
+                    if status != results[job]:
+                        with self.assertRaises(ValueError):
+                            check(kind, {**results, job: status})
+
+    def test_target(self):
+        first, second = "release/0.1.0", "release/0.2.0"
+        head = "feature/api"
+        for choices in ([], [first, second]):
+            with self.assertRaises(ValueError):
+                preview(choices, [], head)
+        self.assertEqual(preview([first], [], head)["preview"], "create")
+        self.assertEqual(preview([first, second], [{"head": head, "base": second}], head, second)["preview"], "reuse")
