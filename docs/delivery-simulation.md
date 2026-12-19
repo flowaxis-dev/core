@@ -1,6 +1,6 @@
 # F5 · Offline Lambda delivery
 
-Run the delivery-simulation job on a Core PR. It checks out the adapters at immutable revisions, builds two Linux arm64 packages from the same handler with different build flags and keeps both in runner temporary storage. The job has contents read access only. Public dependency installation may require network access. The simulation itself runs without AWS endpoints, tokens, providers or a cloud SDK.
+See [offline custody](custody.md) for the original ZIP handoff. Run the delivery-simulation job on a Core PR. It checks out the adapters at immutable revisions, builds two Linux arm64 packages from the same handler with different build flags and keeps both in runner temporary storage. The job has contents read access only. Public dependency installation may require network access. The simulation itself runs without AWS endpoints, tokens, providers or a cloud SDK.
 
 ## Model
 
@@ -18,6 +18,8 @@ Use the Python dependencies in requirements-validation.txt and the adapter revis
 ```sh
 set -eu
 out=$(mktemp -d)
+export PYTHON_ZIP="$out/python.zip"
+python -B ../runtime-python/tools/package_python.py examples/aws-python/app "$PYTHON_ZIP"
 export PACKAGE_1="$out/default.zip" PACKAGE_2="$out/stripped.zip"
 app=examples/aws-lambda/app
 runtime=../runtime-go/tools/package_go.py

@@ -42,3 +42,5 @@ PR #1 adds a third Feature candidate and offline push/PR ZIP comparison. Run pyt
 PR #1 adds repeatable OCI exports and detached offline review of paired records. Recheck both external pilots against this revision. The AWS simulation pin now runs its identity and OCI tests with F5. See docs/governance.md for boundaries.
 
 Python promotion uses the same scenarios as Go plus noncanonical ZIP rejection. Thirteen Python tests passed locally. The external signed Feature comparisons remain tied to Core 2af7fd5fd42ef85bd8a59a4e9867cce66e786b18 and are never deployment approval.
+
+PR #1 now exercises [offline custody](custody.md). The producer freezes and signs original artifacts before transport. Fresh receiver processes recover the Go and Python ZIPs for delivery simulation. Test keys are temporary. OCI layouts are supported in the offline harness. Check the latest delivery-simulation and flowaxis-merge results before review.

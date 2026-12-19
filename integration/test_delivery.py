@@ -11,6 +11,7 @@ from identity_mock import Caller, Claims, MockOIDC
 from lambda_mock import Binding, MockLambda, MockPublisher
 from plan_mock import Context, MockState
 from tools.delivery_mock import Delivery
+from tools.promotion_mock import Merge, Promotion
 
 ROOT = Path(__file__).resolve().parents[1] / "examples/aws-lambda"
 RAW = (ROOT / "pipeline.yaml").read_bytes()
@@ -53,6 +54,26 @@ class DeliveryTests(unittest.TestCase):
         self.service.approve(run.caller.run_attempt, receipt, 20)
         self.assertEqual(run.deploy(self.claims(run, "deploy"), 5), number)
         return run
+
+    def test_python_original_without_rebuild(self):
+        path = Path(os.environ["PYTHON_ZIP"])
+        raw = (ROOT.parent / "aws-python/pipeline.yaml").read_bytes()
+        flow = Promotion(self.state)
+        event = Merge("feature/example", "release/1.0.0", "a"*40, "b"*40, "c"*40,
+                      "locks", "core@fixture", True, False, True, "success")
+        main = replace(event, source=event.target, target="main", head=event.revision, revision="d"*40)
+
+        def receive(env):
+            self.assertEqual(env, "prod")
+            return path
+
+        def approve(env, stage, evidence):
+            return env == "prod" and stage in ("apply", "deploy")
+
+        flow.release(event, raw, receive, approve, 1)
+        self.assertFalse(flow.services)
+        self.assertEqual(flow.main(main, raw, receive, approve, 2, path.parent), "v1.0.0")
+        self.assertEqual(list(flow.services["prod"].publisher.objects.values()), [path.read_bytes()])
 
     def test_rollback_preserves_infra(self):
         first = self.delivered(1)

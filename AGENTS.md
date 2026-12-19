@@ -18,3 +18,5 @@ Preserve the Python ZIP and reviewed Terraform fixture alongside the two Go scen
 Keep signing offline, outside Feature and consumer code. Check two independent OCI exports by manifest digest. Test invalid signatures, replay and stale inputs. Do not trust a key from the supplied evidence.
 
 Run the full Go and Python promotion suites for both HOM modes when changing simulated delivery. Keep the engine-neutral mock ledger separate from real plan execution.
+
+Read docs/custody.md before changing origin signing or transport. Keep origin and review signatures in separate namespaces. Never pass persistent keys to a PR. Test substitution, replay, expiry, concurrent claims and no-rebuild delivery.

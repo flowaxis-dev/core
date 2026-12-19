@@ -44,16 +44,37 @@ jobs:
       - name: Exercise pinned identity and OCI readback mocks
         working-directory: adapters/cloud-aws
         run: python -m unittest discover -s tests -v
-      - name: Build two ephemeral packages and simulate delivery
-        env:
-          PACKAGE_1: ${{ runner.temp }}/default.zip
-          PACKAGE_2: ${{ runner.temp }}/stripped.zip
+      - name: Seal completed offline builds at origin
+        id: origin
         run: |
-          app=examples/aws-lambda/app
-          runtime=adapters/runtime-go/tools/package_go.py
-          python "$runtime" "$app" "$PACKAGE_1" --arch arm64
+          store="$RUNNER_TEMP/custody"
+          gozip="$RUNNER_TEMP/default.zip"
+          pyzip="$RUNNER_TEMP/handler.zip"
+          python -B adapters/runtime-go/tools/package_go.py examples/aws-lambda/app "$gozip" --arch arm64
+          digest=$(sha256sum "$gozip" | cut -d ' ' -f 1)
+          pin=$(python -B -m integration.custody_run seal aws-lambda "$store" --artifact "$gozip" --build-digest "$digest")
+          echo "go_pin=$pin" >> "$GITHUB_OUTPUT"
+          digest=$(python -B adapters/runtime-python/tools/package_python.py examples/aws-python/app "$pyzip")
+          pin=$(python -B -m integration.custody_run seal aws-python "$store" --artifact "$pyzip" --build-digest "$digest")
+          echo "python_pin=$pin" >> "$GITHUB_OUTPUT"
+      - name: Receive original ZIPs in fresh processes
+        env:
+          GO_PIN: ${{ steps.origin.outputs.go_pin }}
+          PYTHON_PIN: ${{ steps.origin.outputs.python_pin }}
+        run: |
+          store="$RUNNER_TEMP/custody"
+          python -B -m integration.custody_run consume aws-lambda "$store" --pin "$GO_PIN"
+          python -B -m integration.custody_run consume aws-python "$store" --pin "$PYTHON_PIN"
+          cmp "$RUNNER_TEMP/default.zip" "$store/received/aws-lambda.zip"
+          cmp "$RUNNER_TEMP/handler.zip" "$store/received/aws-python.zip"
+      - name: Simulate delivery using recovered bytes
+        env:
+          PACKAGE_1: ${{ runner.temp }}/custody/received/aws-lambda.zip
+          PACKAGE_2: ${{ runner.temp }}/stripped.zip
+          PYTHON_ZIP: ${{ runner.temp }}/custody/received/aws-python.zip
+        run: |
           export PHASE_JSON='{"parameters":["-trimpath","-ldflags=-w -s"],"env":{"GOARCH":"arm64"}}'
-          python "$runtime" "$app" "$PACKAGE_2" --stage build
+          python adapters/runtime-go/tools/package_go.py examples/aws-lambda/app "$PACKAGE_2" --stage build
           PYTHONPATH=adapters/cloud-aws:adapters/iac-opentofu python -m unittest discover -s integration -p test_delivery.py -v
   release-simulation:
     permissions:

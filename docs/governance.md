@@ -47,3 +47,5 @@ An independent reviewer verifies both runs and signs the pair after completion. 
 4. Run python -m unittest discover -s tests with OpenSSH installed. The tests create temporary keys. A simulated review key does not authenticate a hosted builder or establish permission to publish or deploy.
 
 The local reviewer attests a comparison. Original runner bytes remain ephemeral. Production requires protected key management, immutable storage, trusted builder attestations and separate approval.
+
+See [offline origin signing](custody.md) for the separate producer signature, trusted policy and one-use consumer ledger. Review signatures cannot replace origin signatures.

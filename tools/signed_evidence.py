@@ -17,11 +17,19 @@ def statement(push, pull):
 
 def sign(push, pull, *, artifact, now, private_key):
     check_pair(push, pull, artifact=artifact, now=now)
-    return subprocess.run(["ssh-keygen", "-Y", "sign", "-f", str(private_key), "-n", NAMESPACE],
-                          input=statement(push, pull), capture_output=True, check=True, timeout=15).stdout
+    return sign_message(statement(push, pull), private_key, NAMESPACE)
+
+
+def sign_message(message, private_key, namespace):
+    return subprocess.run(["ssh-keygen", "-Y", "sign", "-f", str(private_key), "-n", namespace],
+                          input=message, capture_output=True, check=True, timeout=15).stdout
 
 
 def verify_signature(push, pull, signature, trusted_key):
+    verify_message(statement(push, pull), signature, trusted_key, NAMESPACE)
+
+
+def verify_message(message, signature, trusted_key, namespace):
     # The public key is an independent policy input, never supplied by the bundle.
     fields = trusted_key.split()
     if len(fields) < 2 or fields[0] != "ssh-ed25519" or not 0 < len(signature) <= 4096:
@@ -30,8 +38,8 @@ def verify_signature(push, pull, signature, trusted_key):
         policy, detached = Path(tmp) / "allowed", Path(tmp) / "evidence.sig"
         policy.write_text(f"reviewer ssh-ed25519 {fields[1]}\n", encoding="ascii")
         detached.write_bytes(signature)
-        result = subprocess.run(["ssh-keygen", "-Y", "verify", "-n", NAMESPACE, "-I", "reviewer",
-                                 "-f", str(policy), "-s", str(detached)], input=statement(push, pull),
+        result = subprocess.run(["ssh-keygen", "-Y", "verify", "-n", namespace, "-I", "reviewer",
+                                 "-f", str(policy), "-s", str(detached)], input=message,
                                 capture_output=True, timeout=15)
         if result.returncode:
             raise ValueError("untrusted offline signature")

@@ -44,7 +44,7 @@ def prepare(root, branch):
              if p.name in ("go.mod", "go.sum", ".terraform.lock.hcl") and p.is_file()}
     if language == "python":
         locks = {name: digest(root / name) for name in ("app/handler.py", "infra/main.tf")}
-    return {"language": language, "engine": data["infra"]["engine"], "build": data["build"], "test": data["test"], "infra": infra,
+    return {"service": data["deployment"]["service"], "language": language, "engine": data["infra"]["engine"], "build": data["build"], "test": data["test"], "infra": infra,
             "kind": kind, "arch": data["build"].get("env", {}).get("GOARCH", "amd64"),
             "config": digest(config), "locks": locks}
 
