@@ -44,3 +44,5 @@ For delegated OCSP retain the DER signer certificate and verify its authorizatio
 For archive timestamps use offline.renewal on a verified closed history. Pin the ordered archive roots and latest head separately. Never extend an expired status window, replace old evidence or use archive timestamps to grant live clock or deployment rights.
 
 For archive migration keep all original bytes, rebuild coverage from review and replay, and never downgrade a SHA-384 chain. Authenticate the reference operator and latest receipt independently. Keep operator keys and private reference records outside the archive and CI.
+
+For witnessed references pin enrollment and the latest witness checkpoint outside the archive. Never fall back to the legacy receipt on error. Require an independently signed checkpoint for each version, separate guardian keys and a fresh successor. Never reissue under closed test identities.

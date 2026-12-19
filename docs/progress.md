@@ -76,3 +76,7 @@ The offline rehearsal adds a detached archive timestamp and a second seal under 
 ## Archive digest migration and reference custody
 
 Tested SHA-256 to SHA-384 timestamp migration, SHA-384 renewal and rejection of downgrade. Detached operator statements bind each root, version, policy head and archive commitments. Tests cover reordered references, stale receipts and overlapping roles. External administration of the operator and latest receipt remains unqualified.
+
+## Reference operator succession and witness custody
+
+Planned handover and emergency recovery use separate authorization rules. Witnessed references bind the authorized operator, receipt and handover to each archive version. The verifier checks the externally retained witness tip and rejects retired signers on new versions. Existing single-operator history remains readable under its original pin. Process separation on a single test host does not establish independent administration.

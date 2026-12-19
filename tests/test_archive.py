@@ -32,11 +32,12 @@ class HistoryTests(unittest.TestCase):
         response = stamp(path, clock.query)
         cls.token = stamp(path, request_stamp(cls.record.message()))
         keys = {}
-        for name in "abcdefg":
+        for name in "abcdefghijk":
             subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test",
                             "-f", str(path / name)], check=True)
             keys[name] = (path / (name + ".pub")).read_text()
         cls.operator = keys["g"]
+        cls.reference_keys = keys
         cls.custodians = {k: keys[k] for k in "abc"}
         cls.reviewers = {k: keys[k] for k in "def"}
         copies = [(k, cls.record, cls.token, sign_message(cls.record.statement(cls.token),
@@ -199,6 +200,33 @@ class HistoryTests(unittest.TestCase):
             return references.inspect_references(self.data, self.approvals, **dict(args, **changes))
 
         self.assertEqual(current, inspect())
+        keys = self.reference_keys
+        guardians = (keys["h"], keys["i"])
+        identity = self.record.identity
+        head = "b"*64
+        first = references.checkpoint(identity, head, 1, "", keys["g"], guardians, records[0][0])
+        witness = self.path / "j"
+        initial = (None, sign_message(first, witness, references.CUSTODY))
+        prior = references.receipt(first)
+        for reason in ("planned", "lost", "compromised"):
+            mandate = references.handover(identity, head, 2, prior, keys["g"], keys["k"], reason, guardians)
+            accept = sign_message(mandate, self.path / "k", references.HANDOVER)
+            if reason == "planned":
+                release = sign_message(mandate, self.path / "g", references.HANDOVER)
+                change = references.Transfer(keys["k"], release, accept)
+            else:
+                approvals = tuple(sign_message(mandate, self.path / k, references.HANDOVER) for k in "hi")
+                change = references.Recovery(keys["k"], reason, approvals, accept)
+            body = references.checkpoint(identity, head, 2, prior, keys["k"], guardians, msg, mandate)
+            proof = sign_message(body, witness, references.CUSTODY)
+            custody = references.Custody(keys["j"], guardians, (initial, (change, proof)))
+            tip = references.receipt(body)
+            updated = [records[0], (msg, sign_message(msg, self.path / "k", references.DOMAIN))]
+            self.assertEqual(current, inspect(records=updated, custody=custody, expected_receipt=tip))
+            self.assertRaises(ValueError, inspect, custody=custody, expected_receipt=tip)
+        self.assertRaises(ValueError, inspect, records=updated)
+        self.assertRaises(ValueError, inspect, records=updated, custody=custody, expected_receipt=prior)
+        self.assertRaises(ValueError, inspect, expected_receipt=tip)
         for changes in (dict(records=records[::-1]), dict(roots=roots[::-1]),
                         dict(operator=self.reviewers["d"]), dict(operator=self.custodians["a"]),
                         dict(roots=roots[:1], seals=seals[:1], records=records[:1]),

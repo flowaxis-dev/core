@@ -156,3 +156,17 @@ Before the current status expires, call request(root, "sha384") and use Seal wit
 Use offline.references.statement for each verified archive version. The first previous receipt is empty. Thereafter use receipt(previous_statement). Have an independent operator compare the identity, approved policy head, prior receipt, version, algorithm, root digest and archive commitments with its own records before signing the exact message under offline.references.DOMAIN. Store the statement and signature outside the archive. Preserve the Ed25519 operator key and latest receipt digest through separately trusted channels. Never take either from the bundle being checked.
 
 Call inspect_references with the verified review policy, ordered roots and seals, ordered (message, signature) records, trusted operator public key and expected_receipt. The verifier authenticates the root digest before using that root and reconstructs every statement. Missing, reordered or stale records block inspection. Stop if the operator or latest receipt cannot be authenticated. A coordinated restore of all independent pins and data is outside this model. The offline rehearsal separates processes and directories under one host administrator.
+
+## Witnessed reference custody
+
+Enroll an initial reference operator, two ordered emergency guardians and an independent witness. Pin all four public keys and the review policy separately from the archive. Keep these roles distinct from review, policy and software custody keys. Use a fresh enrollment for a new rehearsal. Existing single-operator records retain their original verification path.
+
+The first version uses the enrolled operator. For a change effective at a later version, construct handover with the identity, policy head, incoming version, previous witness tip, outgoing and incoming keys, reason and ordered guardians. Sign the exact message under HANDOVER.
+
+- For planned rotation, require release by the active operator and acceptance by the successor. Supply Transfer.
+- For lost or compromised keys, freeze updates and reconcile the last independently approved checkpoint. Require both guardians in order and successor acceptance. Supply Recovery. Stop if either guardian is unavailable or revoked.
+- Without a change, pass None. Never re-enroll a former operator. The successor signs the reference starting at the change version.
+
+The independent witness checks the previous tip and sequence, then signs checkpoint under CUSTODY for every version. The checkpoint includes the active operator, guardian roster, reference digest and any mandate digest. Preserve the change and witness signature as an ordered pair per version. Supply Custody(witness, guardians, checkpoints) to inspect_references and use receipt(latest_checkpoint) for expected_receipt. Authenticate this tip outside the archive. Do not retry with a legacy statement digest after failure.
+
+The witness protects continuity only while its key and latest tip remain independently controlled. Historical signatures do not resolve disputed actions before compromise. The offline fixture uses disposable keys and no external service.
