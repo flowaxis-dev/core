@@ -22,3 +22,5 @@ Run the full Go and Python promotion suites for both HOM modes when changing sim
 Read docs/custody.md before changing origin signing or transport. Keep origin and review signatures in separate namespaces. Never pass persistent keys to a PR. Test substitution, replay, expiry, concurrent claims and no-rebuild delivery.
 
 Keep the hosted custody exercise pinned twice as described in docs/custody.md. Review issuer code and caller separately. Permit only the public fixture. Never grant write or id-token permissions to this rehearsal.
+
+Keep offline retention outside Actions and separate from the pinned runner executor. Never source authority or expected tickets from the archive. Verify retries, SQL replacement, concurrent consumption, tampered snapshots and both time limits.

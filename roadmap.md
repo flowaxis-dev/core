@@ -25,3 +25,5 @@ F7 in review — validate the exact merge candidate and secret scan before enabl
 - Origin signing and custody in offline review. Verify no-rebuild delivery and tamper rejection. Managed custody, protected issuer identity, retention, recovery and real deployment authorization remain open.
 
 - Four-runner public fixture check in review. Qualify durable immutable storage and a separately administered issuer before any live use.
+
+- Independent offline countersignature and local append-only archive in review. Track whole-database rollback protection, independent clock and external retention enforcement separately.
