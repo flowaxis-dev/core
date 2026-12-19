@@ -58,3 +58,5 @@ The delegated worker has no journal mount. A separate owner verifies the journal
 The optional closed-receipt profile verifies a nonce-bound time response and a separate terminal timestamp. Local tests covered all custodian pairs, key aliases, equivocation, stale responses and wrong trust roots. Private rehearsal recovered a closed receipt without opening the supervisor journal. See [custody](custody.md).
 
 The new read-only history path replays certificate checks at signed observation times. Current-time verification remains strict. A future-date test distinguishes chain expiry from preserved historical evidence. Private recovery used archived copies without the original stores. Revocation history remains unavailable for the original synthetic TSA.
+
+The archive now checks the direct test TSA leaf against a preserved CRL at capture and historical review. Legacy software delivery observations remain readable with unavailable status. The signed review policy profile checks a separate owner, ordered versions, an independent head and cumulative key denials.

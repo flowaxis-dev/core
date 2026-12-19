@@ -29,11 +29,13 @@ def _decode(value):
     return b64decode(value, validate=True)
 
 
-def pack(policy, query, response, copies):
+def pack(policy, query, response, copies, *, crl):
     """Capture the original policy bytes, challenge, timestamp and signed copies."""
     rows = [[name, json.loads(record.message()), _encode(stamp), _encode(signature)]
             for name, record, stamp, signature in copies]
-    return json.dumps([_encode(policy), _encode(query), _encode(response), rows],
+    if not crl:
+        raise ValueError("new archives require a CRL")
+    return json.dumps([_encode(policy), _encode(query), _encode(response), rows, _encode(crl)],
                       separators=(",", ":"), sort_keys=True).encode("ascii")
 
 
@@ -51,7 +53,13 @@ class History:
 def _verify(data, identity, policy_pin, observed, reviewers, revoked=frozenset()):
     if type(data) is not bytes or not 0 < len(data) <= 512 * 1024:
         raise ValueError("invalid evidence size")
-    raw, query, response, rows = json.loads(data, object_pairs_hook=_unique)
+    fields = json.loads(data, object_pairs_hook=_unique)
+    if not isinstance(fields, list) or len(fields) not in (4, 5):
+        raise ValueError("unknown archive format")
+    raw, query, response, rows = fields[:4]
+    crl = _decode(fields[4]) if len(fields) == 5 else None
+    if observed is None and crl is None:
+        raise ValueError("cannot attest legacy archive without CRL")
     policy_bytes = _decode(raw)
     if sha256(policy_bytes).hexdigest() != policy_pin:
         raise ValueError("untrusted policy")
@@ -70,12 +78,12 @@ def _verify(data, identity, policy_pin, observed, reviewers, revoked=frozenset()
               for name, fields, token, signature in rows]
     record, token = _agree(identity, copies, custodians)
     utc = _verify_at(("flowaxis-offline-clock-v2/" + identity).encode(), _decode(response),
-                     root, observed=observed, query=query)
-    sealed = _verify_at(record.message(), token, root, observed=observed)
+                     root, observed=observed, query=query, crl=crl)
+    sealed = _verify_at(record.message(), token, root, observed=observed, crl=crl)
     if (utc != policy["utc"] or sealed != policy["sealed"] or sealed < record.floor
             or utc > sealed or sealed > (observed if observed is not None else int(time.time()))):
         raise ValueError("inconsistent evidence chronology")
-    return record, sealed
+    return record, sealed, sha256(crl).hexdigest() if crl is not None else "unavailable"
 
 
 def _statement(data, identity, policy_pin, observed):
@@ -108,8 +116,8 @@ def inspect_history(data, approvals, *, identity, policy_pin, evidence_pin, revi
     if len(times) < 2:
         raise ValueError("missing historical attestations")
     for observed in sorted(set(times.values())):
-        record, sealed = _verify(data, identity, policy_pin, observed, keys, revoked)
-    return History(identity, record.tip, evidence_pin, policy_pin, sealed, max(times.values()))
+        record, sealed, status = _verify(data, identity, policy_pin, observed, keys, revoked)
+    return History(identity, record.tip, evidence_pin, policy_pin, sealed, max(times.values()), status)
 
 def load_trust(raw, *, expected_pin, identity):
     """Authenticate the entire separate review policy before reading any keys."""

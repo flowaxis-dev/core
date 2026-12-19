@@ -101,3 +101,15 @@ Store the exact bundle and signed observations in separate locations. Pin the re
 For a closed record only, inspect_history checks at least two distinct reviewer signatures and enforces role separation from the original custodians. It rechecks the original signed receipt, the timestamp imprint, challenge, policy and certificate chain at every authenticated observation instant using OpenSSL verification time. The caller cannot supply an arbitrary verification date. Keep every discrepancy for review. Missing or inconsistent evidence stops inspection.
 
 The returned History describes past verification only. This rehearsal has no archived issuer CRL or OCSP proof. The local key denylist does not establish past X.509 revocation status. Reviewer clocks and key enrollment remain trusted inputs. Preserve original bytes, signatures and external pins. Independent timestamping of the archive, revocation collection and renewal before algorithm retirement remain separate work.
+
+## Preserving software timestamp revocation evidence
+
+New archives require one issuer-signed DER certificate revocation list (CRL) for the dedicated test TSA. The archive captures the exact bytes with the original policy and software delivery evidence. Provide crl= to pack. OpenSSL parses the DER input, checks its round trip and converts only the list to PEM. The check uses the pinned root and -crl_check for the timestamp signer on both timestamp responses, at collection and each authenticated historical observation. A missing, foreign, invalid, stale or revoking list blocks new archival verification.
+
+History.revocation_evidence reports the SHA-256 of the checked list. Its scope is the test TSA leaf at the signed observation time. It cannot establish current status. Preserve later lists separately. Never replace a signed snapshot. Existing four-field archives are inspection-only and continue to report unavailable. No retrospective CRL is inferred for them. The fixture does not cover OCSP, indirect lists, delta lists or multi-level issuing chains.
+
+## Independent review policy owner
+
+The detached policy profile in offline.trust binds the original externally pinned policy to a separate Ed25519 operator key and a versioned chain. Keep the owner key, approved initial hash and latest head outside evidence storage. Authenticate the owner separately from the signed files. The owner reviews exact bytes before endorsing each version. The owner key cannot serve as a custodian or reviewer. Supply the ordered versions to verify_policy and pass its result to inspect_history.
+
+Updates may only add revoked key fingerprints. They cannot rebind evidence, change the identity, replace keys or remove previous denials. Keep earlier signed versions for replay. Reject missing or outdated versions and any mismatch against the independent head. If the owner or head is unavailable, stop and reconcile with the operator. Do not select an older chain or enroll a replacement key from archived data. A separate host administrator and durable key service are outside this exercise.

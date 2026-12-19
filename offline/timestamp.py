@@ -25,14 +25,25 @@ def verify_stamp(message, response, root, *, query=None):
     return _verify_at(message, response, root, query=query, observed=None)
 
 
-def _verify_at(message, response, root, *, observed, query=None):
+def _verify_at(message, response, root, *, observed, query=None, crl=None):
     if not 0 < len(response) <= 65536 or root.count(b"-----BEGIN CERTIFICATE-----") != 1:
         raise ValueError("invalid timestamp inputs")
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
+        if crl is not None:
+            if type(crl) is not bytes or not 0 < len(crl) <= 256 * 1024:
+                raise ValueError("invalid CRL size")
+            # Accept one DER list only. Never append untrusted PEM text to a CA file.
+            (directory / "status.der").write_bytes(crl)
+            convert = ("crl", "-inform", "DER", "-in", "status.der", "-outform")
+            if openssl(tmp, *convert, "DER") != crl:
+                raise ValueError("unexpected CRL encoding")
+            root = root.rstrip() + b"\n" + openssl(tmp, *convert, "PEM")
         (directory / "root.pem").write_bytes(root)
         (directory / "response.tsr").write_bytes(response)
         verify = ("ts", "-verify", "-CAfile", "root.pem", "-in", "response.tsr")
+        if crl is not None:
+            verify += ("-crl_check",)
         if observed is not None:
             if type(observed) is not int or observed <= 0:
                 raise ValueError("invalid observation time")

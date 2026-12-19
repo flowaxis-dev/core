@@ -13,6 +13,7 @@ from offline.timestamp import TimeRequest, _verify_at, request_stamp, verify_sta
 from offline.witness import key_id
 from tools.signed_evidence import sign_message
 from test_escrow import authority, stamp
+from test_revocation import issue_crl
 
 
 class HistoryTests(unittest.TestCase):
@@ -39,7 +40,8 @@ class HistoryTests(unittest.TestCase):
                                  query=sha256(clock.query).hexdigest(),
                                  utc=verify_stamp(clock.message, response, cls.root, query=clock.query),
                                  sealed=verify_stamp(cls.record.message(), cls.token, cls.root))).encode()
-        cls.data = pack(policy, clock.query, response, copies)
+        cls.crl = issue_crl(path)
+        cls.data = pack(policy, clock.query, response, copies, crl=cls.crl)
         pin = sha256(policy).hexdigest()
         cls.control = dict(identity=cls.record.identity, policy_pin=pin,
                            evidence_pin=sha256(cls.data).hexdigest(), reviewers=cls.reviewers, revoked=set())
@@ -56,7 +58,7 @@ class HistoryTests(unittest.TestCase):
             report = self.inspect(self.approvals[:2])
             self.assertEqual(report.tip, self.record.tip)
             self.assertLess(report.checked, future)
-            self.assertEqual(report.revocation_evidence, "unavailable")
+            self.assertEqual(report.revocation_evidence, sha256(self.crl).hexdigest())
             self.assertFalse(hasattr(report, "grant"))
 
     def test_insufficient_duplicate_or_revoked(self):
@@ -90,3 +92,14 @@ class HistoryTests(unittest.TestCase):
         alternate = json.dumps(dict(self.control, revoked=[key_id(self.reviewers["d"])])).encode()
         self.assertRaises(ValueError, load_trust, alternate, **expected)
         self.assertRaises(ValueError, load_trust, raw, expected_pin=sha256(raw).hexdigest(), identity="0"*64)
+
+    def test_missing_or_replaced_crl(self):
+        fields = json.loads(self.data)
+        legacy = json.dumps(fields[:4]).encode()
+        with self.assertRaisesRegex(ValueError, "without CRL"):
+            attest(legacy, self.record.identity, self.control["policy_pin"], self.path / "d")
+        fields[4] = ""
+        changed = json.dumps(fields).encode()
+        self.assertRaises(ValueError, inspect_history, changed, self.approvals, **self.control)
+        self.assertRaises(ValueError, attest, changed, self.record.identity, self.control["policy_pin"],
+                          self.path / "d")

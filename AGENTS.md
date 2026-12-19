@@ -34,3 +34,5 @@ Keep delegated checkpoint state and time signing keys off the worker. Require an
 Use a dedicated test TSA root and three distinct public keys for terminal escrow. Never enroll keys from a recovery bundle, reuse closed identities or treat archived UTC evidence as live time. Keep private material and production endpoints out of tests.
 
 Keep historical inspection isolated from live pipeline verification. Require prior current-time validation, authenticated observation times and an independently pinned review policy. Never enroll expired artifacts or infer a clean revocation history from missing records.
+
+Require a verified issuer CRL for new software timestamp archives. Preserve legacy evidence as unavailable for issuer status. Keep independent review policy pins and signed history outside the evidence store. Never modify a closed snapshot to add later status.

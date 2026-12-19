@@ -37,3 +37,5 @@ F7 in review — validate the exact merge candidate and secret scan before enabl
 - Two-of-three terminal receipt recovery and offline RFC 3161 verification in review. Qualify independent operators, traceable UTC, root lifecycle, revocation and long-term evidence preservation before live use.
 
 - Historical verification and separately pinned archive policy in offline review. Qualify issuer status evidence, independent archive timestamps, policy rotation and renewal before retiring algorithms.
+
+- Direct test TSA CRL capture and signed append-only review policy updates in offline review. Qualify OCSP, production issuer chains, external head custody and owner rotation separately.
