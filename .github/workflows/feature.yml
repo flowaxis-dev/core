@@ -185,15 +185,31 @@ jobs:
           ref: ${{ github.sha }}
           path: src
           persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: flowaxis-dev/core
+          ref: ${{ job.workflow_sha }}
+          path: library
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+        with:
+          version: v0.39.1
+          driver-opts: image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+          buildkitd-flags: --oci-worker=true
       - id: image
         env:
           ARCH: ${{ needs.source.outputs.arch }}
         run: |
-          cd "$ROOT/app"
-          docker buildx build --platform "linux/$ARCH" --file Dockerfile --load --tag flowaxis:check .
-          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' flowaxis:check)" = "linux/$ARCH"
-          id=$(docker image inspect --format '{{.Id}}' flowaxis:check)
-          echo "digest=${id#sha256:}" >> "$GITHUB_OUTPUT"
+          for pass in 1 2; do
+            archive="$RUNNER_TEMP/image-$pass.tar"
+            docker buildx build --platform "linux/$ARCH" --no-cache --provenance=false --sbom=false \
+              --build-arg SOURCE_DATE_EPOCH=946684800 --file "$ROOT/app/Dockerfile" \
+              --output "type=oci,dest=$archive,rewrite-timestamp=true,compression=gzip,compression-level=6" "$ROOT/app"
+            digest=$(python3 -I library/tools/oci.py "$archive" "$ARCH")
+            echo "OCI manifest $pass sha256:$digest"
+            if [[ $pass == 1 ]]; then first=$digest; else test "$first" = "$digest"; fi
+          done
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
   validate:
     needs: [source, build, test, docker]
     if: always() && !cancelled()

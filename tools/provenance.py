@@ -33,7 +33,7 @@ def manifest(env):
                 caller=env["GITHUB_WORKFLOW_SHA"], core=env["CORE_SHA"],
                 profile=env["PROFILE"], config=env["CONFIG"], locks=fingerprint(locks),
                 matrix=fingerprint(MATRIX), kind=kind, arch=env["ARCH"],
-                subject="zip" if kind == "zip" else "image-config", sha256=digest)
+                subject="zip" if kind == "zip" else "oci-manifest", sha256=digest)
 
 
 def verify_run(record, run, *, workflow, expected):
@@ -52,12 +52,13 @@ def verify_run(record, run, *, workflow, expected):
         raise ValueError("stale or mismatched evidence")
 
 
-def verify_pair(push, pull, *, artifact, ledger, now):
-    """Check independent push and PR observations against locally available ZIP bytes.
+def check_pair(push, pull, *, artifact, now):
+    """Check independent push and PR observations against locally verified ZIP or OCI manifest bytes.
 
     Each observation is (reported manifest, API run, independently expected manifest).
     The caller owns the clock, snapshot and persistent SQLite connection.
     """
+    subjects = {"zip": "zip", "oci": "oci-manifest"}
     digest = hashlib.sha256(artifact).hexdigest()
     if not artifact:
         raise ValueError("empty artifact")
@@ -68,15 +69,20 @@ def verify_pair(push, pull, *, artifact, ledger, now):
         if not timedelta(0) <= now - created <= timedelta(hours=24):
             raise ValueError("stale or future evidence")
         if (record["event"] != event or record["caller"] != record["revision"]
-                or record["kind"] != "zip" or record["subject"] != "zip"
+                or record["kind"] not in subjects or record["subject"] != subjects[record["kind"]]
                 or record["sha256"] != digest or run["head_repository"]["id"] != record["repository_id"]):
             raise ValueError("wrong origin or bytes")
     a, b = push[0], pull[0]
-    shared = ("repository_id", "head", "tree", "config", "locks", "matrix", "core", "profile", "arch")
+    shared = ("repository_id", "head", "tree", "config", "locks", "matrix", "core", "profile", "arch", "kind")
     if (a["run"] == b["run"] or a["revision"] != a["head"] or b["revision"] == b["head"]
             or any(a[k] != b[k] for k in shared)):
         raise ValueError("incompatible runs")
-    receipt = fingerprint([a, b])
+    return fingerprint([a, b])
+
+
+def verify_pair(push, pull, *, artifact, ledger, now):
+    receipt = check_pair(push, pull, artifact=artifact, now=now)
+    a, b = push[0], pull[0]
     try:
         with ledger:
             ledger.execute("CREATE TABLE IF NOT EXISTS evidence "

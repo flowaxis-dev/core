@@ -4,9 +4,9 @@
 
 | Contract | Qualified scope | Excluded from the claim |
 |---|---|---|
-| pipeline.yaml v1 | Go 1.27.5, AWS, OpenTofu 1.11.8 | Other adapter combinations |
+| pipeline.yaml v1 | Go 1.27.5, AWS, OpenTofu 1.11.8 or Python 3.12 with reviewed Terraform 1.13.5 | Other adapter combinations |
 | Lambda Linux arm64 | Build, tests, ZIP checks, synthetic delivery and rollback | AWS deployment |
-| ECS Linux arm64 | Go checks and Buildx image inspection | Registry push and rollout |
+| ECS and EC2 Linux arm64 | Go checks and repeated OCI builds | Registry push and rollout |
 | Release and Main | Core-only simulation fixtures | Live event authority, cross-run promotion and tag writes |
 
 ## Reviewing a library change
@@ -24,7 +24,7 @@ Before any publication, verify private reporting, protected release tags, a narr
 
 ## Evidence and trust
 
-Feature emits an unsigned JSON record as a workflow output and in the preview log. It includes repository, run and attempt, event, source head, integrated SHA and tree, caller and reusable revisions, configuration and lock digests, matrix hash, architecture and local artifact identity. The OCI subject is the local image configuration. A registry manifest needs its own readback. No artifact leaves the runner through this mechanism.
+Feature emits an unsigned JSON record as a workflow output and in the preview log. It includes repository, run and attempt, event, source head, integrated SHA and tree, caller and reusable revisions, configuration and lock digests, matrix hash, architecture and local artifact identity. The OCI subject is the SHA-256 of the exact single-platform manifest bytes. A registry manifest needs its own readback. No artifact leaves the runner through this mechanism.
 
 Use tools.provenance.verify_run with independently collected expected inputs and the completed GitHub run. Read the run ID, attempt, workflow path, repository ID and referenced workflow revisions from the API. Match the merge candidate and reviewed inputs separately. A mismatched or missing field requires requalification. Untrusted job output alone cannot establish a trusted origin. This preview does not sign evidence or authorize downstream deployment. A future protected publisher must verify trusted builder identity, fresh checks, expiry, immutable artifact ID and bytes before reuse. Keep OIDC and attestation write permission out of Feature.
 
@@ -32,6 +32,17 @@ See GitHub's [workflow context](https://docs.github.com/en/actions/reference/wor
 
 ## Offline comparison across runs
 
-Use tools.provenance.verify_pair with two independently collected triples (reported record, completed GitHub API run, expected manifest). Supply the push from pilot.yml and the PR from check.yml, a trusted UTC clock, ZIP bytes and a persistent local SQLite connection in default transaction mode. Build expectations from reviewed refs, the merge tree, configuration, adapter matrix and independent ZIP bytes. Never copy the reported digest into expectations. Check the merge parents separately. The caller must validate the ZIP format for the selected runtime.
+Use tools.provenance.verify_pair with two independently collected triples (reported record, completed GitHub API run, expected manifest). Supply the push from pilot.yml and the PR from check.yml, a trusted UTC clock, ZIP or verified OCI manifest bytes and a persistent local SQLite connection in default transaction mode. Build expectations from reviewed refs, the merge tree, configuration, adapter matrix and independent ZIP bytes. Never copy the reported digest into expectations. Check the merge parents separately. The caller must validate the ZIP format for the selected runtime.
 
 Both runs must originate in the expected repository, share the head, tree, profile, input digests and reusable revision, and be at most 24 hours old. The receipt binds both records. Consumption is atomic per repository, run and profile across attempts. Keep the ledger outside the checkout. This exercise detects drift and local replay. It cannot authenticate logs, sign a build, prove retention of original bytes or authorize deployment. OCI configuration IDs remain outside this check.
+
+## Signed offline comparison
+
+An independent reviewer verifies both runs and signs the pair after completion. This signature binds the records, timestamps, workflow paths and origin IDs. Feature never signs and receives no keys. Select an Ed25519 key outside the checkout. Pin its public key separately before reviewing the evidence. Never take the trusted key from a supplied bundle.
+
+1. On a trusted machine, reconstruct the ZIP or call tools.oci.manifest_bytes on an independent OCI archive for the reviewed architecture. Inspect the merge parents and run IDs. Validate the exact builder and source inputs. A config ID or a tar hash cannot substitute for the manifest.
+2. Call tools.signed_evidence.sign with both observations, verified bytes, UTC time and a dedicated key path. Transfer the detached OpenSSH signature and observations independently of the trust policy. The domain is flowaxis-offline-evidence-v1.
+3. In a separate process call tools.signed_evidence.consume with the trusted public key, signature, same inputs, current time and persistent ledger. This path requires a valid signature before consumption. Unsigned verify_pair is a diagnostic only. Historical signature inspection must never refresh acceptance.
+4. Run python -m unittest discover -s tests with OpenSSH installed. The tests create temporary keys. A simulated review key does not authenticate a hosted builder or establish permission to publish or deploy.
+
+The local reviewer attests a comparison. Original runner bytes remain ephemeral. Production requires protected key management, immutable storage, trusted builder attestations and separate approval.

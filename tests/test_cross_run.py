@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import sqlite3
+import subprocess
+from tools.signed_evidence import consume, sign
 import tempfile
 from pathlib import Path
 import unittest
@@ -73,3 +75,29 @@ class CrossRunTests(unittest.TestCase):
             self.pull[0][key] = self.pull[2][key] = "changed"
             with self.subTest(key=key), self.assertRaises(ValueError):
                 self.check()
+
+    def test_signed_review(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def key(name):
+                path = Path(tmp) / name
+                subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test",
+                                "-f", str(path)], check=True)
+                return path, path.with_suffix(".pub").read_text()
+
+            private, trusted = key("trusted")
+            _, other = key("other")
+            args = dict(artifact=b"package", now=self.now)
+            sig = sign(self.push, self.pull, private_key=private, **args)
+            options = dict(ledger=self.db, signature=sig, trusted_key=trusted, **args)
+            for bad in (dict(trusted_key=other), dict(signature=sig[:50]), dict(artifact=b"wrong"),
+                        dict(now=self.now + timedelta(days=2))):
+                with self.assertRaises(ValueError):
+                    consume(self.push, self.pull, **{**options, **bad})
+            original = self.push[1]["created_at"]
+            self.push[1]["created_at"] = (self.now - timedelta(minutes=1)).isoformat()
+            with self.assertRaisesRegex(ValueError, "signature"):
+                consume(self.push, self.pull, **options)
+            self.push[1]["created_at"] = original
+            self.assertEqual(len(consume(self.push, self.pull, **options)), 64)
+            with self.assertRaisesRegex(ValueError, "replay"):
+                consume(self.push, self.pull, **options)

@@ -11,7 +11,7 @@
   "adapters": {
     "runtime-go": "226376aaf7205f2a1fb63755eb24f4d35e32eeb4",
     "iac-opentofu": "76c9d42fbc88ec7a2ba7194dd01876c3a5ec3512",
-    "cloud-aws": "22244964c827f9251fddc311bc4d8bfa63435609",
+    "cloud-aws": "0549312f4fde8bf0aeacc99eba10422ce569d131",
     "runtime-python": "ff36e850e7400fd2dd27cd7d9df5cba92caa04ba",
     "iac-terraform": "a3e6d814351aab04bdd9f6bfcab3664096e3be1e"
   },
@@ -48,5 +48,12 @@
       "arch": "amd64",
       "scope": "build-only"
     }
-  ]
+  ],
+  "oci": {
+    "subject": "oci-manifest",
+    "platform": "linux",
+    "epoch": 946684800,
+    "buildkit": "sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c",
+    "buildx": "v0.39.1"
+  }
 }

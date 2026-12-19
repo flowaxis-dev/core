@@ -41,6 +41,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/simulation
+      - name: Exercise pinned identity and OCI readback mocks
+        working-directory: adapters/cloud-aws
+        run: python -m unittest discover -s tests -v
       - name: Build two ephemeral packages and simulate delivery
         env:
           PACKAGE_1: ${{ runner.temp }}/default.zip
