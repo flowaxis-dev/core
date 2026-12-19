@@ -13,7 +13,7 @@ Run the delivery-simulation job on a Core PR. It checks out the adapters at immu
 
 ## Reproduce with local clones
 
-Use the Python dependencies in requirements-validation.txt and the adapter revisions pinned by .github/workflows/check.yml. From Core, with the other clones alongside it and Go 1.27.5 available, run the following in a disposable shell.
+Use the Python dependencies in requirements-validation.txt and the adapter revisions pinned by .github/actions/simulation/action.yml. From Core, with the other clones alongside it and Go 1.27.5 available, run the following in a disposable shell.
 
 ```sh
 set -eu
@@ -24,7 +24,7 @@ runtime=../runtime-go/tools/package_go.py
 python "$runtime" "$app" "$PACKAGE_1" --arch arm64
 PHASE_JSON='{"parameters":["-trimpath","-ldflags=-w -s"],"env":{"GOARCH":"arm64"}}' \
   python "$runtime" "$app" "$PACKAGE_2" --stage build
-PYTHONPATH=../cloud-aws:../iac-opentofu python -m unittest discover -s integration -v
+PYTHONPATH=../cloud-aws:../iac-opentofu python -m unittest discover -s integration -p test_delivery.py -v
 ```
 
 ## Limits

@@ -8,7 +8,7 @@
 | P0 | Feature routing + Go | PR #1 integration | Build/test, offline IaC, correct PR gating |
 | P0 | Docker validation | PR #1 Buildx | Real Docker build, failure and skip tests |
 | P0 | OpenTofu and AWS adapters | F5 integrated in PR #1 | Keep synthetic authorization and state separate from operational gates |
-| P0 | Release/Main | Planned | HOM toggle, plan binding, deploy and tag gates |
+| P0 | Release/Main | F6 simulation in PR #1 | Qualify event provenance and durable evidence before real promotion |
 | P0 | Governance and versioning | Planned | PR origin checks, identity, protected tags and checks |
 | P0 | Integrated MVP | Planned | Disposable end-to-end tests, documented rollback |
 | Later | Optional IAM bootstrap | Deferred | Independent authorization and testing |

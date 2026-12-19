@@ -25,3 +25,23 @@ class WorkflowTests(unittest.TestCase):
                         self.assertIn(f'"{name}":"{options["ref"]}"', text)
                     else:
                         self.assertEqual(options["ref"], "${{ github.sha }}")
+
+    def test_simulations_are_read_only(self):
+        root = Path(__file__).resolve().parents[1] / ".github"
+        checks = yaml.safe_load((root / "workflows/check.yml").read_text())["jobs"]
+        self.assertIn("release-simulation", checks["main-simulation"]["needs"])
+        for name in ("release", "main"):
+            job = checks[name + "-simulation"]
+            self.assertEqual(job["permissions"], {"contents": "read"})
+            self.assertEqual(job["uses"], f"./.github/workflows/{name}.yml")
+            workflow = yaml.load((root / f"workflows/{name}.yml").read_text(), Loader=yaml.BaseLoader)
+            self.assertEqual(list(workflow["on"]), ["workflow_call"])
+            self.assertEqual(workflow["permissions"], {"contents": "read"})
+            self.assertNotIn("permissions", workflow["jobs"]["simulate"])
+        setup = yaml.safe_load((root / "actions/simulation/action.yml").read_text())
+        for step in setup["runs"]["steps"]:
+            if "uses" in step:
+                self.assertRegex(step["uses"], r"@[0-9a-f]{40}$")
+            if "with" in step and "repository" in step["with"]:
+                self.assertFalse(step["with"]["persist-credentials"])
+                self.assertRegex(step["with"]["ref"], r"^[0-9a-f]{40}$")

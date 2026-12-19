@@ -27,3 +27,7 @@ See [Feature integration](docs/feature.md) for the two tested consumer layouts, 
 ## Delivery simulation
 
 The [F5 integration test](docs/delivery-simulation.md) exercises synthetic OIDC, publication, saved-plan approval, apply, Lambda promotion and rollback in an independent PR job. It grants no cloud access.
+
+## Release and Main
+
+[Promotion simulation](docs/promotion-simulation.md) covers both HOM modes, reuse of the verified Lambda ZIP, simulated production readback and immutable in-memory tags. The two workflow entrypoints are Core PR checks only.

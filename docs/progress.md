@@ -22,3 +22,9 @@ Core helpers d89fafe2, runtime-go 226376aa and iac-opentofu 72a85950. Run the fu
 [PR #1](https://github.com/flowaxis-dev/core/pull/1) adds [offline delivery](delivery-simulation.md) with cloud-aws ef160e51, iac-opentofu 7e7b4ef3 and runtime-go 226376aa. The Feature pins remain unchanged. Five local integration cases cover two distinct Go ZIPs, isolated HOM, identity mismatch, drift, corrupt receipts, replay and explicit rollback. The original 29 Core tests remain independent. See the PR for current merge-candidate CI.
 
 Next design F6 promotion gates with trusted evidence and explicit decisions. The current model owns code promotion in the Lambda adapter and infrastructure in IaC. No real provider execution, credentials, publication or tag.
+
+## 2026-12-19 · F6
+
+[PR #1](https://github.com/flowaxis-dev/core/pull/1) adds [Release and Main simulations](promotion-simulation.md) and shared adapter setup. Five Release and seven Main scenarios cover optional HOM, candidate invalidation, byte-for-byte artifact promotion, fresh checks, readback, replay and simulated immutable application tags. Use the PR checks for the exact merge candidate. F5 and Feature remain independent regression checks.
+
+Next qualify governance, trusted event origin and evidence across runners before enabling writes. No protected ref, real environment or account is used as a simulation target.

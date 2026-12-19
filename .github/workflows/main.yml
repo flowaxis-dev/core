@@ -1,0 +1,18 @@
+name: Main simulation
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  simulate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/simulation
+      - name: Verify artifact promotion, simulated PROD and immutable tags
+        env:
+          PYTHONPATH: adapters/cloud-aws:adapters/iac-opentofu:adapters/runtime-go/tools
+        run: python -m unittest integration.test_promotion.MainTests -v
