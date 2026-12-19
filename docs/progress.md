@@ -52,3 +52,5 @@ The offline retention library verifies a detached signature before archival and 
 The retention controller now requires a separate witness for new slots. A pre-witness reader cannot release new records. Local tests cover restoration of the archive, competing copies, interrupted reservations, key replacement and revocation. The witness must survive independently of the controller snapshot. See [operator procedure](custody.md).
 
 The isolated worker independently validates signed tickets and session time. A separate checkpoint records witness state and a time floor. The private network-disabled container exercise rejected a coordinated archive and witness restore. The time source and three stores remain under one host administrator.
+
+The delegated worker has no journal mount. A separate owner verifies the journal history and prior receipt. Time grants derive from an out-of-band UTC sample with a bounded monotonic lifetime. Local tests exercise rollback, time source loss, stale writers and denied acknowledgements. See [custody](custody.md).

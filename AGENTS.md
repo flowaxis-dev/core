@@ -28,3 +28,5 @@ Keep offline retention outside Actions and separate from the pinned runner execu
 Require a separately pinned witness on new retention operations. Exercise stale copies, partial commits, competing controllers, retired and revoked keys. Do not restore the witness alongside the archive or enroll historical receipts again.
 
 For the isolated worker, read docs/custody.md. Preserve the private supervisor pipe, independent time key and checkpoint. Test clock replay, drift, expiry, interrupted state and coordinated rollback. Do not mount the archive or private keys in the worker.
+
+Keep delegated checkpoint state and time signing keys off the worker. Require an independently pinned journal tip, a bounded external UTC sample and fail-closed acknowledgements. Test stale writers and restoration of the journal itself.

@@ -73,7 +73,7 @@ def bootstrap(witness, checkpoint):
 
 @dataclass(frozen=True)
 class Guard(Witness):
-    checkpoint: Path
+    checkpoint: Path | None
     clock: Clock
 
     @contextmanager
@@ -125,6 +125,23 @@ class Guard(Witness):
                 raise ValueError("invalid claim time or receiver")
 
 
+class DelegatedGuard(Guard):
+    """Only the supervisor has access to the journal. One outstanding exchange."""
+    @contextmanager
+    def transaction(self, write):
+        with Witness.transaction(self, write) as db:
+            before = state(db)
+            start = self.clock.now()
+            yield db
+            end = self.clock.now()
+            if end < start:
+                raise ValueError("clock moved backwards")
+            request = [self.identity, before, state(db), end]
+            print("checkpoint " + json.dumps(request), flush=True)
+            if sys.stdin.readline(32).strip() != "committed" or self.clock.now() < end:
+                raise ValueError("checkpoint unavailable")
+
+
 def serve():
     _, path, identity, checkpoint, public_file = sys.argv
     clock = Clock(identity)
@@ -132,7 +149,8 @@ def serve():
     grant = json.loads(sys.stdin.readline(8192))
     clock.authorize(grant["epoch"], b64decode(grant["signature"], validate=True),
                     Path(public_file).read_text(encoding="ascii"))
-    guard = Guard(Path(path), identity, Path(checkpoint), clock)
+    guard = (DelegatedGuard(Path(path), identity, None, clock) if checkpoint == "-"
+             else Guard(Path(path), identity, Path(checkpoint), clock))
     print("ready", flush=True)
     while line := sys.stdin.readline(16385):
         if len(line) > 16384 or not line.endswith("\n"):
