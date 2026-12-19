@@ -16,13 +16,15 @@ concurrency:
   group: feature-${{ github.repository }}-${{ github.ref }}-${{ inputs.fixture }}
   cancel-in-progress: true
 env:
-  ROOT: src/${{ inputs.fixture }}
+  ROOT: ${{ inputs.fixture && format('src/{0}', inputs.fixture) || 'src' }}
   SOURCE_BRANCH: ${{ github.head_ref || github.ref_name }}
 jobs:
   source:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     outputs:
+      language: ${{ steps.contract.outputs.language }}
+      engine: ${{ steps.contract.outputs.engine }}
       kind: ${{ steps.contract.outputs.kind }}
       arch: ${{ steps.contract.outputs.arch }}
       build: ${{ steps.contract.outputs.build }}
@@ -44,7 +46,7 @@ jobs:
           esac
           if [ -n "$FIXTURE" ]; then
             # Allow only fixed, repository-relative examples.
-            case "$FIXTURE" in examples/aws-lambda|examples/aws-ecs|examples/basic) ;; *) exit 1 ;; esac
+            case "$FIXTURE" in examples/aws-lambda|examples/aws-ecs|examples/aws-python|examples/basic) ;; *) exit 1 ;; esac
           fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -80,20 +82,37 @@ jobs:
           path: src
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: needs.source.outputs.language == 'go'
         with:
           repository: flowaxis-dev/runtime-go
           ref: 226376aaf7205f2a1fb63755eb24f4d35e32eeb4
           path: runtime
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        if: needs.source.outputs.language == 'go'
         with:
           go-version: '1.27.5'
           cache: false
       - name: Run native tests or cross-build
+        if: needs.source.outputs.language == 'go'
         env:
           PHASE_JSON: ${{ needs.source.outputs.build }}
           WORK: ${{ fromJSON(needs.source.outputs.build)['working-directory'] }}
         run: python3 runtime/tools/package_go.py "$ROOT/$WORK" "$RUNNER_TEMP/build.zip" --stage build
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: needs.source.outputs.language == 'python'
+        with:
+          repository: flowaxis-dev/runtime-python
+          ref: ff36e850e7400fd2dd27cd7d9df5cba92caa04ba
+          path: runtime
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        if: needs.source.outputs.language == 'python'
+        with:
+          python-version: '3.12'
+      - name: Run Python build
+        if: needs.source.outputs.language == 'python'
+        run: python -I -B runtime/tools/package_python.py "$ROOT/app" "$RUNNER_TEMP/build.zip" --stage build
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: flowaxis-dev/core
@@ -104,7 +123,11 @@ jobs:
         env:
           ARCH: ${{ needs.source.outputs.arch }}
         run: |
-          digest=$(python3 library/tools/validate_zip.py "$RUNNER_TEMP/build.zip" --arch "$ARCH")
+          if [[ "${{ needs.source.outputs.language }}" == python ]]; then
+            digest=$(sha256sum "$RUNNER_TEMP/build.zip" | cut -d ' ' -f 1)
+          else
+            digest=$(python3 library/tools/validate_zip.py "$RUNNER_TEMP/build.zip" --arch "$ARCH")
+          fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
   test:
     needs: source
@@ -117,20 +140,37 @@ jobs:
           path: src
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: needs.source.outputs.language == 'go'
         with:
           repository: flowaxis-dev/runtime-go
           ref: 226376aaf7205f2a1fb63755eb24f4d35e32eeb4
           path: runtime
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        if: needs.source.outputs.language == 'go'
         with:
           go-version: '1.27.5'
           cache: false
       - name: Run native tests or cross-build
+        if: needs.source.outputs.language == 'go'
         env:
           PHASE_JSON: ${{ needs.source.outputs.test }}
           WORK: ${{ fromJSON(needs.source.outputs.test)['working-directory'] }}
         run: python3 runtime/tools/package_go.py "$ROOT/$WORK" "$RUNNER_TEMP/report.jsonl" --stage test
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: needs.source.outputs.language == 'python'
+        with:
+          repository: flowaxis-dev/runtime-python
+          ref: ff36e850e7400fd2dd27cd7d9df5cba92caa04ba
+          path: runtime
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        if: needs.source.outputs.language == 'python'
+        with:
+          python-version: '3.12'
+      - name: Run Python test
+        if: needs.source.outputs.language == 'python'
+        run: python -I -B runtime/tools/package_python.py "$ROOT/app" "$RUNNER_TEMP/build.zip" --stage test
 
   docker:
     needs: source
@@ -166,7 +206,7 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: library
           persist-credentials: false
-      - name: Enforce required results before OpenTofu
+      - name: Enforce required results before IaC validation
         env:
           KIND: ${{ needs.source.outputs.kind }}
           SOURCE: ${{ needs.source.result }}
@@ -186,19 +226,32 @@ jobs:
           path: src
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: needs.source.outputs.engine == 'opentofu'
         with:
           repository: flowaxis-dev/iac-opentofu
           ref: 76c9d42fbc88ec7a2ba7194dd01876c3a5ec3512
           path: iac
           persist-credentials: false
       - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
+        if: needs.source.outputs.engine == 'opentofu'
         with:
           tofu_version: '1.11.8'
           tofu_wrapper: false
       - name: Validate without a backend
+        if: needs.source.outputs.engine == 'opentofu'
         env:
           INFRA: ${{ needs.source.outputs.infra }}
         run: python3 iac/tools/validate.py "$ROOT/$INFRA"
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        if: needs.source.outputs.engine == 'terraform'
+        with:
+          terraform_version: '1.13.5'
+          terraform_wrapper: false
+      - uses: flowaxis-dev/iac-terraform@a3e6d814351aab04bdd9f6bfcab3664096e3be1e
+        if: needs.source.outputs.engine == 'terraform'
+        with:
+          directory: ${{ env.ROOT }}/infra
+          reviewed-example: 'true'
   preview:
     outputs:
       evidence: ${{ steps.evidence.outputs.record }}

@@ -23,7 +23,10 @@
       "type": "object",
       "properties": {
         "language": {
-          "const": "go"
+          "enum": [
+            "go",
+            "python"
+          ]
         },
         "version": {
           "type": "string",
@@ -628,6 +631,51 @@
                   }
                 }
               }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "runtime": {
+            "properties": {
+              "language": {
+                "const": "python"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime": {
+            "const": {
+              "language": "python",
+              "version": "3.12"
+            }
+          },
+          "build": {
+            "const": {
+              "working-directory": "app"
+            }
+          },
+          "test": {
+            "const": {
+              "coverage": false
+            }
+          },
+          "artifact": {
+            "const": {
+              "type": "zip"
+            }
+          },
+          "infra": {
+            "const": {
+              "engine": "terraform",
+              "version": "1.13.5",
+              "working-directory": "infra"
             }
           }
         }

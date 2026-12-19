@@ -34,3 +34,7 @@ Next qualify governance, trusted event origin and evidence across runners before
 PR #1 verifies merge parents, route, secrets and applicable checks. Review the latest flowaxis-merge job on the current candidate. No ruleset was changed and no major version was published.
 
 The candidate validates contracts/compatibility.json against the checked-in workflows. Feature now uses the executing job SHA for its own tools. Review the [release gates](governance.md) before any integration. Signed attestations, tag protection, live deployment and cross-run authorization remain open.
+
+## Python and Terraform integration
+
+PR #1 adds a third Feature candidate and offline push/PR ZIP comparison. Run python -m unittest discover -s tests. Inspect the three integration groups and the simulation checks on the latest PR revision. External qualification uses flowaxis-dev/runtime-python#1. See docs/governance.md for the evidence model and limitations.

@@ -20,7 +20,8 @@ def prepare(root, branch):
     if config.is_symlink() or not config.is_file() or config.stat().st_size > MAX_BYTES:
         raise ValueError("invalid pipeline file")
     data = validate(config.read_bytes())
-    if (data["runtime"]["version"] != "1.27.5" or data["infra"]["engine"] != "opentofu"
+    language = data["runtime"]["language"]
+    if language == "go" and (data["runtime"]["version"] != "1.27.5" or data["infra"]["engine"] != "opentofu"
             or data["infra"]["version"] != "1.11.8"):
         raise ValueError("unsupported adapter version")
     for name in ("app", "infra"):
@@ -29,7 +30,8 @@ def prepare(root, branch):
             raise ValueError("expected a clean source directory")
     for phase in ("build", "test"):
         work = data[phase].setdefault("working-directory", "app")
-        if not (root / work / "go.mod").is_file():
+        entry = "go.mod" if language == "go" else "handler.py"
+        if not (root / work / entry).is_file():
             raise ValueError("missing module")
     infra = data["infra"]["working-directory"]
     if not infra.isprintable() or not any((root / infra).glob("*.tf")):
@@ -40,7 +42,9 @@ def prepare(root, branch):
     locks = {p.relative_to(root).as_posix(): digest(p)
              for name in ("app", "infra") for p in (root / name).rglob("*")
              if p.name in ("go.mod", "go.sum", ".terraform.lock.hcl") and p.is_file()}
-    return {"build": data["build"], "test": data["test"], "infra": infra,
+    if language == "python":
+        locks = {name: digest(root / name) for name in ("app/handler.py", "infra/main.tf")}
+    return {"language": language, "engine": data["infra"]["engine"], "build": data["build"], "test": data["test"], "infra": infra,
             "kind": kind, "arch": data["build"].get("env", {}).get("GOARCH", "amd64"),
             "config": digest(config), "locks": locks}
 

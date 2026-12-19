@@ -17,7 +17,7 @@ Use PR checks on the actual candidate merge revision; verify integrated revision
 
 ## Contract
 
-The candidate schema is intentionally narrow: Go, AWS, Lambda ZIP and ECS/EC2 OCI, OpenTofu/Terraform. The schema supports configuration syntax only; deployment adapters remain planned. HOM must be explicitly enabled or disabled; PROD must be configured. Account IDs are strings. The account and region in YAML are not an authorization source: protected configuration and IAM trust must bind repository, environment, account and role. Validate identity with STS before operations.
+The candidate schema covers Go on AWS (Lambda ZIP and ECS/EC2 OCI) and a Python Lambda ZIP with Terraform. Feature limits Go to OpenTofu and Python to the reviewed Terraform module. The schema supports configuration syntax only; deployment adapters remain planned. HOM must be explicitly enabled or disabled; PROD must be configured. Account IDs are strings. The account and region in YAML are not an authorization source: protected configuration and IAM trust must bind repository, environment, account and role. Validate identity with STS before operations.
 
 ECS and EC2 require `app/Dockerfile`, context `app/`, no overrides. Feature validates actual image build on a disposable runner without publication or AWS credentials. Lambda ZIP does not require Docker. See `docs/adr/0001-container-build.md`.
 

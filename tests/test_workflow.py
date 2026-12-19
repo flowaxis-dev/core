@@ -17,6 +17,9 @@ class WorkflowTests(unittest.TestCase):
             for step in job["steps"]:
                 if "uses" in step:
                     self.assertRegex(step["uses"], r"@[0-9a-f]{40}$")
+                if step.get("uses", "").startswith("flowaxis-dev/iac-terraform@"):
+                    self.assertEqual(step["uses"].split("@")[1], MATRIX["adapters"]["iac-terraform"])
+                    self.assertEqual(step["with"]["reviewed-example"], "true")
                 if step.get("uses", "").startswith("actions/checkout@"):
                     options = step["with"]
                     self.assertFalse(options["persist-credentials"])

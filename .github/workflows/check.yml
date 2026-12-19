@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [examples/aws-lambda, examples/aws-ecs]
+        fixture: [examples/aws-lambda, examples/aws-ecs, examples/aws-python]
     uses: ./.github/workflows/feature.yml
     with:
       fixture: ${{ matrix.fixture }}

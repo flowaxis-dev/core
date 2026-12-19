@@ -48,3 +48,18 @@ class FeatureTests(unittest.TestCase):
                 preview(choices, [], head)
         self.assertEqual(preview([first], [], head)["preview"], "create")
         self.assertEqual(preview([first, second], [{"head": head, "base": second}], head, second)["preview"], "reuse")
+
+    def test_python_contract(self):
+        from jsonschema import ValidationError
+        with tempfile.TemporaryDirectory() as tmp:
+            root = shutil.copytree(EXAMPLES / "aws-python", Path(tmp) / "consumer")
+            fields = prepare(root, "feature/python")
+            self.assertEqual(set(fields["locks"]), {"app/handler.py", "infra/main.tf"})
+            config = root / "pipeline.yaml"
+            raw = config.read_text()
+            for before, after in [("3.12", "3.11"), ("terraform", "opentofu"), ("1.13.5", "1.13.4"),
+                                  ("coverage: false", "coverage: true"), ("zip", "oci"),
+                                  ("working-directory: app", "working-directory: app/sub")]:
+                config.write_text(raw.replace(before, after))
+                with self.subTest(value=after), self.assertRaises(ValidationError):
+                    prepare(root, "feature/python")

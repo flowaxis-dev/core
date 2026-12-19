@@ -2,7 +2,7 @@
 
 Central orchestration and declarative configuration for reusable multi-language, multi-cloud CI/CD. Development preview: no stable `v1` workflow is published yet.
 
-The initial slice contains the candidate v1 schema and offline validator. See `docs/architecture.md`, `roadmap.md` and `examples/`. The only implemented contract slice is Go + AWS with OpenTofu/Terraform configuration; accepting a configuration is not proof that any deployment adapter is implemented.
+The initial slice contains the candidate v1 schema and offline validator. See `docs/architecture.md`, `roadmap.md` and `examples/`. Feature checks Go with OpenTofu and a dependency-free Python ZIP with a provider-free Terraform example. See [Feature](docs/feature.md) and [offline evidence](docs/governance.md) for qualification limits.
 
 ## Local validation
 

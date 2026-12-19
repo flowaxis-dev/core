@@ -11,9 +11,9 @@
 | P0 | Release/Main | F6 simulation in PR #1 | Qualify event provenance and durable evidence before real promotion |
 | P0 | Governance and versioning | F7 candidate in review | PR origin checks, identity, protected tags and checks |
 | P0 | Integrated MVP | Planned | Disposable end-to-end tests, documented rollback |
-| Later | Optional IAM bootstrap | Deferred | Independent authorization and testing |
-| P1 | Python, Terraform | Planned | Contract-compatible adapters |
-| P2 | Other runtimes/clouds | Planned | Independent contract and integration tests |
+| Later | Optional IAM bootstrap | Offline preview | Independent authorization and testing |
+| P1 | Python, Terraform | Feature candidate | Qualify independent ZIP evidence and reviewed provider-free validation |
+| P2 | Other runtimes/clouds | Independent previews | Independent contract and integration tests |
 
 No major tag will be released until the corresponding compatibility and integration gates pass.
 F7 in review — validate the exact merge candidate and secret scan before enabling required checks.

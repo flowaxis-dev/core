@@ -4,12 +4,16 @@
   "schema": "v1",
   "tools": {
     "go": "1.27.5",
-    "opentofu": "1.11.8"
+    "opentofu": "1.11.8",
+    "python": "3.12",
+    "terraform": "1.13.5"
   },
   "adapters": {
     "runtime-go": "226376aaf7205f2a1fb63755eb24f4d35e32eeb4",
     "iac-opentofu": "76c9d42fbc88ec7a2ba7194dd01876c3a5ec3512",
-    "cloud-aws": "22244964c827f9251fddc311bc4d8bfa63435609"
+    "cloud-aws": "22244964c827f9251fddc311bc4d8bfa63435609",
+    "runtime-python": "ff36e850e7400fd2dd27cd7d9df5cba92caa04ba",
+    "iac-terraform": "a3e6d814351aab04bdd9f6bfcab3664096e3be1e"
   },
   "entrypoints": {
     "feature": "read-only",
@@ -22,13 +26,26 @@
       "service": "lambda",
       "kind": "zip",
       "arch": "arm64",
-      "scope": "simulated-delivery"
+      "scope": "simulated-delivery",
+      "language": "go",
+      "engine": "opentofu"
     },
     {
       "example": "aws-ecs",
       "service": "ecs",
       "kind": "oci",
       "arch": "arm64",
+      "scope": "build-only",
+      "language": "go",
+      "engine": "opentofu"
+    },
+    {
+      "example": "aws-python",
+      "language": "python",
+      "engine": "terraform",
+      "service": "lambda",
+      "kind": "zip",
+      "arch": "amd64",
       "scope": "build-only"
     }
   ]

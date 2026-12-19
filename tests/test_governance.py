@@ -15,21 +15,21 @@ class GovernanceTests(unittest.TestCase):
         self.assertEqual(MATRIX["schema"], "v1")
         self.assertEqual(MATRIX["status"], "candidate")
         self.assertEqual(MATRIX["entrypoints"], {"feature": "read-only", "release": "simulation", "main": "simulation"})
-        self.assertEqual({p["example"] for p in MATRIX["profiles"]}, {"aws-ecs", "aws-lambda"})
+        self.assertEqual({p["example"] for p in MATRIX["profiles"]}, {"aws-ecs", "aws-lambda", "aws-python"})
         for row in MATRIX["profiles"]:
             root = ROOT / "examples" / row["example"]
             data = yaml.safe_load((root / "pipeline.yaml").read_bytes())
             result = prepare(root, "feature/compatibility")
             self.assertEqual(data["schema"], MATRIX["schema"])
             self.assertEqual(data["deployment"]["service"], row["service"])
-            self.assertEqual(data["runtime"]["version"], MATRIX["tools"]["go"])
-            self.assertEqual(data["infra"]["version"], MATRIX["tools"]["opentofu"])
-            for key in ("arch", "kind"):
+            self.assertEqual(data["runtime"]["version"], MATRIX["tools"][row["language"]])
+            self.assertEqual(data["infra"]["version"], MATRIX["tools"][row["engine"]])
+            for key in ("arch", "kind", "language", "engine"):
                 self.assertEqual(row[key], result[key])
         wf = yaml.safe_load((ROOT / ".github/workflows/feature.yml").read_bytes())
         for job in wf["jobs"].values():
             for step in job["steps"]:
-                for option, tool in [("go-version", "go"), ("tofu_version", "opentofu")]:
+                for option, tool in [("go-version", "go"), ("tofu_version", "opentofu"), ("terraform_version", "terraform"), ("python-version", "python")]:
                     if option in step.get("with", {}):
                         self.assertEqual(step["with"][option], MATRIX["tools"][tool])
 

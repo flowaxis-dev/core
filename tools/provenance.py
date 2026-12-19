@@ -1,5 +1,7 @@
 """Candidate evidence only. Compare with independently obtained GitHub run data."""
 import hashlib
+from datetime import datetime, timedelta
+import sqlite3
 import json
 import os
 from pathlib import Path
@@ -45,9 +47,45 @@ def verify_run(record, run, *, workflow, expected):
             if w["path"].split("@")[0] == "flowaxis-dev/core/.github/workflows/feature.yml"]
     if refs != [expected["core"]]:
         raise ValueError("wrong reusable workflow")
-    if (record != expected or record["matrix"] != fingerprint(MATRIX)
+    if (fingerprint(record) != fingerprint(expected) or record["matrix"] != fingerprint(MATRIX)
             or record["event"] != run["event"]):
         raise ValueError("stale or mismatched evidence")
+
+
+def verify_pair(push, pull, *, artifact, ledger, now):
+    """Check independent push and PR observations against locally available ZIP bytes.
+
+    Each observation is (reported manifest, API run, independently expected manifest).
+    The caller owns the clock, snapshot and persistent SQLite connection.
+    """
+    digest = hashlib.sha256(artifact).hexdigest()
+    if not artifact:
+        raise ValueError("empty artifact")
+    for observation, event, workflow in ((push, "push", "pilot"), (pull, "pull_request", "check")):
+        record, run, expected = observation
+        verify_run(record, run, workflow=f".github/workflows/{workflow}.yml", expected=expected)
+        created = datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
+        if not timedelta(0) <= now - created <= timedelta(hours=24):
+            raise ValueError("stale or future evidence")
+        if (record["event"] != event or record["caller"] != record["revision"]
+                or record["kind"] != "zip" or record["subject"] != "zip"
+                or record["sha256"] != digest or run["head_repository"]["id"] != record["repository_id"]):
+            raise ValueError("wrong origin or bytes")
+    a, b = push[0], pull[0]
+    shared = ("repository_id", "head", "tree", "config", "locks", "matrix", "core", "profile", "arch")
+    if (a["run"] == b["run"] or a["revision"] != a["head"] or b["revision"] == b["head"]
+            or any(a[k] != b[k] for k in shared)):
+        raise ValueError("incompatible runs")
+    receipt = fingerprint([a, b])
+    try:
+        with ledger:
+            ledger.execute("CREATE TABLE IF NOT EXISTS evidence "
+                           "(repo INTEGER, run INTEGER, profile TEXT, receipt TEXT, PRIMARY KEY(repo, run, profile))")
+            ledger.executemany("INSERT INTO evidence VALUES (?, ?, ?, ?)",
+                               [(x["repository_id"], x["run"], x["profile"], receipt) for x in (a, b)])
+    except sqlite3.IntegrityError as exc:
+        raise ValueError("replayed evidence") from exc
+    return receipt
 
 
 if __name__ == "__main__":
