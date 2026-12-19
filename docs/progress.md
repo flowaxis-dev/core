@@ -16,3 +16,9 @@ Next step — Wire normalized parameters and artifact evidence into Feature. Qua
 Core helpers d89fafe2, runtime-go 226376aa and iac-opentofu 72a85950. Run the full suite when changing these. Next qualify provenance and provider policy before any downstream reuse. No artifact publication, AWS validation or real PR creation by Feature.
 
 [First matrix run](https://github.com/flowaxis-dev/core/actions/runs/50474246033) at 2cf3f273 passed 12 jobs and skipped only Lambda Docker. Both previews selected reuse for release/0.1.0. Check the PR for the current head after documentation and permissions tests.
+
+## 2026-12-19 · F5
+
+[PR #1](https://github.com/flowaxis-dev/core/pull/1) adds [offline delivery](delivery-simulation.md) with cloud-aws ef160e51, iac-opentofu 7e7b4ef3 and runtime-go 226376aa. The Feature pins remain unchanged. Five local integration cases cover two distinct Go ZIPs, isolated HOM, identity mismatch, drift, corrupt receipts, replay and explicit rollback. The original 29 Core tests remain independent. See the PR for current merge-candidate CI.
+
+Next design F6 promotion gates with trusted evidence and explicit decisions. The current model owns code promotion in the Lambda adapter and infrastructure in IaC. No real provider execution, credentials, publication or tag.

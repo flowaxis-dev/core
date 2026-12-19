@@ -23,3 +23,7 @@ Check an offline Go package with `python tools/validate_zip.py sample.zip --arch
 ## Feature preview
 
 See [Feature integration](docs/feature.md) for the two tested consumer layouts, pinned tool revisions, result gates and read-only promotion preview. Start with the Lambda example. No major tag or authenticated deployment is available.
+
+## Delivery simulation
+
+The [F5 integration test](docs/delivery-simulation.md) exercises synthetic OIDC, publication, saved-plan approval, apply, Lambda promotion and rollback in an independent PR job. It grants no cloud access.

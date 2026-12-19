@@ -42,3 +42,49 @@ jobs:
     uses: ./.github/workflows/feature.yml
     with:
       fixture: ${{ matrix.fixture }}
+  delivery-simulation:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: flowaxis-dev/cloud-aws
+          ref: ef160e515640429d7b92f9fa50b581ccf29c98ba
+          path: adapters/cloud-aws
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: flowaxis-dev/iac-opentofu
+          ref: 7e7b4ef3ae6a9e4bce8579a03857909e95450679
+          path: adapters/iac-opentofu
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: flowaxis-dev/runtime-go
+          ref: 226376aaf7205f2a1fb63755eb24f4d35e32eeb4
+          path: adapters/runtime-go
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Build two ephemeral packages and simulate delivery
+        env:
+          PACKAGE_1: ${{ runner.temp }}/default.zip
+          PACKAGE_2: ${{ runner.temp }}/stripped.zip
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r ci-linux-py312.lock
+          app=examples/aws-lambda/app
+          runtime=adapters/runtime-go/tools/package_go.py
+          python "$runtime" "$app" "$PACKAGE_1" --arch arm64
+          export PHASE_JSON='{"parameters":["-trimpath","-ldflags=-w -s"],"env":{"GOARCH":"arm64"}}'
+          python "$runtime" "$app" "$PACKAGE_2" --stage build
+          PYTHONPATH=adapters/cloud-aws:adapters/iac-opentofu python -m unittest discover -s integration -v
