@@ -93,4 +93,4 @@ Only same-repository Core release PRs may transfer the public Lambda ZIP. Keep t
 
 Keep receive-lambda.yml independent of check.yml. Require both successful runs for the same internal release candidate. Preserve read-only permissions, first attempts, exact artifact ID and Feature verification. Do not use workflow_run with elevated privileges, dispatches, a latest-run lookup or a rebuild fallback.
 
-Preserve the original previous-head artifact for synchronized release PRs. Check both candidate trees, ancestry, input identity and independent run IDs. Never substitute a new build for a missing prior artifact. Release and Main revisions are simulation roles only.
+Preserve the original artifact of the last first-parent delivery input change for synchronized release PRs. Check both candidate trees, ancestry, input identity and independent run IDs. Never substitute a new build for a missing prior artifact. Release and Main revisions are simulation roles only.

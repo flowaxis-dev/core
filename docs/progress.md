@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## 2026-12-20 · Repeated delivery cycles
+
+The receiver now finds the last delivery input change on the first-parent chain and revalidates its original producer for every synchronized cycle. It rejects missing, unrelated or changed origins. No migration exception remains. Each new regression fixture stays separate from promotion.
+
 ## 2026-12-20 · Hosted Lambda retention
 
 New public Lambda ZIP uploads request seven days. The receiver enforces both the original run age and actual artifact expiry. Only the exact one-to-seven-day workflow change qualifies for migration. Private claims and earlier uploads retain their original deadlines.

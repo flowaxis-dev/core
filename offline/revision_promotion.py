@@ -31,21 +31,27 @@ def lineage(feature, release, main, base):
             or git("merge-base", feature, release) != feature
             or git("rev-parse", release + "^{tree}") != git("rev-parse", main + "^{tree}")):
         raise ValueError("unrelated revisions or changed Main tree")
-    changed = git("diff", "--name-only", feature, release, "--", *INPUTS)
-    # Only the exact retention migration may cross the workflow identity boundary.
-    if changed == ".github/workflows/feature.yml":
-        delta = git("diff", "--unified=0", feature, release, "--", changed).splitlines()
-        if len(delta) == 7 and delta[5:] == ["-          retention-days: 1", "+          retention-days: 7"]:
-            return
-    if changed:
+    if git("diff", "--name-only", feature, release, "--", *INPUTS):
         raise ValueError("changed Lambda inputs require a new qualification")
+
+
+def origin(event, env):
+    pr = event["pull_request"]
+    before, release = event["before"], pr["head"]["sha"]
+    # Validate event revisions before passing them to Git. A revert also starts a new cycle.
+    lineage(before, release, env["GITHUB_SHA"], pr["base"]["sha"])
+    feature = git("log", "-1", "--first-parent", "--format=%H", release, "--", *INPUTS)
+    if feature != before:
+        lineage(feature, release, env["GITHUB_SHA"], pr["base"]["sha"])
+        if git("merge-base", feature, before) != feature:
+            raise ValueError("Feature must precede the synchronized head")
+    return feature
 
 
 def previous(event, env):
     pr = event["pull_request"]
-    feature, release = event["before"], pr["head"]["sha"]
+    feature = origin(event, env)
     base = pr["base"]["sha"]
-    lineage(feature, release, env["GITHUB_SHA"], base)
     # The PR association follows its current head. The producer run keeps its original SHA.
     run = producer(api(f"runs?event=pull_request&head_sha={feature}&per_page=100"),
                    pr, int(env["GITHUB_RUN_ID"]), source_head=feature)
@@ -72,8 +78,7 @@ def promote(event, env, path):
     from tools.promotion_mock import Merge, Promotion
 
     pr = event["pull_request"]
-    feature, release, main = event["before"], pr["head"]["sha"], env["GITHUB_SHA"]
-    lineage(feature, release, main, pr["base"]["sha"])
+    feature, release, main = origin(event, env), pr["head"]["sha"], env["GITHUB_SHA"]
     source = prepare(ROOT, pr["head"]["ref"])
     if path.is_symlink() or not path.is_file() or validate_zip(path, source["arch"]) != env["EXPECTED"]:
         raise ValueError("original ZIP required")

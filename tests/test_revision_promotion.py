@@ -34,14 +34,26 @@ class RevisionTests(unittest.TestCase):
             with self.subTest(index=index), patch.object(promotion, "git", side_effect=replies):
                 self.assertRaises(ValueError, promotion.lineage, *self.refs)
 
-    def test_only_retention_may_change_during_migration(self):
-        replies = self.replies[:-1] + [".github/workflows/feature.yml"]
-        delta = "header\n" * 5 + "-          retention-days: 1\n+          retention-days: 7"
-        with patch.object(promotion, "git", side_effect=replies + [delta]):
-            promotion.lineage(*self.refs)
-        for extra in ("\n+          overwrite: true", "0"):
-            with patch.object(promotion, "git", side_effect=replies + [delta + extra]):
-                self.assertRaises(ValueError, promotion.lineage, *self.refs)
+    def test_cycles_keep_one_input_revision(self):
+        for before in (self.feature, "1"*40, "2"*40):
+            replies = self.replies.copy()
+            replies[2] = before
+            replies.append(self.feature)
+            if before != self.feature:
+                replies.extend(self.replies + [self.feature])
+            with patch.object(promotion, "git", side_effect=replies) as git:
+                self.assertEqual(promotion.origin(dict(self.event, before=before), self.env), self.feature)
+                self.assertIn(unittest.mock.call("log", "-1", "--first-parent", "--format=%H",
+                                                 self.release, "--", *promotion.INPUTS), git.call_args_list)
+
+    def test_no_origin_or_unrelated_origin_blocks_selection(self):
+        for revision in ("", self.release, "9"*40):
+            replies = self.replies + [revision]
+            if revision == "9"*40:
+                replies += [self.main, self.base + " " + self.release, revision, "e"*40, "e"*40, "", self.base]
+            with patch.object(promotion, "git", side_effect=replies), patch.object(promotion, "api") as api:
+                self.assertRaises(ValueError, promotion.previous, self.event, self.env)
+                api.assert_not_called()
 
     def test_distinct_revisions_before_network(self):
         for before in (self.release, self.main, self.base, "HEAD", "0", ""):
@@ -53,13 +65,13 @@ class RevisionTests(unittest.TestCase):
         candidate = dict(parents=[dict(sha=s) for s in (parents or (self.base, self.feature))],
                          tree=dict(sha="e"*40))
         result = dict(producer=11, artifact=artifact, digest=digest)
-        with (patch.object(promotion, "lineage"), patch.object(promotion, "git", return_value="e"*40),
+        with (patch.object(promotion, "origin", return_value=self.feature), patch.object(promotion, "git", return_value="e"*40),
               patch.object(promotion, "api", return_value=dict(total_count=1, workflow_runs=[self.run])),
               patch.object(promotion.subprocess, "check_output", return_value=json.dumps(candidate)),
               patch.object(promotion, "evidence", return_value=result)):
             return promotion.previous(self.event, self.env)
 
-    def test_previous_run_is_the_only_source(self):
+    def test_origin_run_is_the_only_source(self):
         self.assertEqual(self.previous()["artifact"], 21)
         self.assertRaises(ValueError, self.previous, artifact=22)
         self.assertRaises(ValueError, self.previous, digest="c"*64)
