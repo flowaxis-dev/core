@@ -31,7 +31,13 @@ def lineage(feature, release, main, base):
             or git("merge-base", feature, release) != feature
             or git("rev-parse", release + "^{tree}") != git("rev-parse", main + "^{tree}")):
         raise ValueError("unrelated revisions or changed Main tree")
-    if git("diff", "--name-only", feature, release, "--", *INPUTS):
+    changed = git("diff", "--name-only", feature, release, "--", *INPUTS)
+    # Only the exact retention migration may cross the workflow identity boundary.
+    if changed == ".github/workflows/feature.yml":
+        delta = git("diff", "--unified=0", feature, release, "--", changed).splitlines()
+        if len(delta) == 7 and delta[5:] == ["-          retention-days: 1", "+          retention-days: 7"]:
+            return
+    if changed:
         raise ValueError("changed Lambda inputs require a new qualification")
 
 

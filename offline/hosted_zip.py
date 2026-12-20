@@ -99,7 +99,7 @@ def evidence(run, pr, revision, *, ref='HEAD'):
     candidate = Candidate(source, head, revision, git(ref + "^{tree}"),
                           git(ref + ":" + fixture.as_posix()), blob("pipeline.yaml"),
                           fingerprint({name: blob(name) for name in inputs["locks"]}))
-    candidate.verify(record, run, record["sha256"], now)
+    candidate.verify(record, run, record["sha256"], now, hosted=True)
     if not re.fullmatch("[0-9a-f]{64}", record["sha256"]) or item["digest"] != "sha256:" + record["sha256"]:
         raise ValueError("Feature and artifact digest differ")
     return dict(producer=source, artifact=item["id"], digest=record["sha256"])

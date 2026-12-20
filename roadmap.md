@@ -8,7 +8,7 @@
 | P0 | Feature routing + Go | PR #1 integration | Build/test, offline IaC, correct PR gating |
 | P0 | Docker validation | PR #1 Buildx | Real Docker build, failure and skip tests |
 | P0 | OpenTofu and AWS adapters | F5 integrated in PR #1 | Keep synthetic authorization and state separate from operational gates |
-| P0 | Release/Main | F6 simulation with prior Feature ZIP and distinct revisions in PR #1 | Qualify event provenance and durable evidence before real promotion |
+| P0 | Release/Main | F6 simulation with seven-day prior Feature ZIP and distinct revisions in PR #1 | Qualify event provenance and durable evidence before real promotion |
 | P0 | Governance and versioning | F7 candidate in review | PR origin checks, identity, protected tags and checks |
 | P0 | Integrated MVP | Offline in PR #1 | Transfer the original Go ZIP across runners and independent PR workflows, validate OpenTofu, recover and promote exact bytes, exercise rollback |
 | Later | Optional IAM bootstrap | Offline preview | Independent authorization and testing |

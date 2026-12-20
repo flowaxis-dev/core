@@ -145,7 +145,7 @@ jobs:
           path: ${{ runner.temp }}/lambda-${{ github.run_id }}-${{ github.run_attempt }}.zip
           archive: false
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           overwrite: false
   test:
     needs: source

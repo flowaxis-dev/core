@@ -24,7 +24,7 @@ class Candidate:
     config: str
     locks: str
 
-    def verify(self, record, api, digest, now):
+    def verify(self, record, api, digest, now, *, hosted=False):
         expected = dict(repository_id=REPO, event="pull_request", head=self.head, tree=self.tree,
                         revision=self.revision, caller=self.revision, core=self.revision,
                         run=self.run, attempt=1, profile="examples/" + PROFILE, kind="zip",
@@ -32,7 +32,7 @@ class Candidate:
                         config=self.config, locks=self.locks)
         verify_run(record, api, workflow=".github/workflows/check.yml", expected=expected)
         created = datetime.fromisoformat(api["created_at"].replace("Z", "+00:00"))
-        if (created.tzinfo is None or not 0 <= now - created.timestamp() < DAY
+        if (created.tzinfo is None or not 0 <= now - created.timestamp() < (WEEK if hosted else DAY)
                 or api["head_repository"]["id"] != REPO or self.head == self.revision
                 or not all(re.fullmatch("[0-9a-f]{40}", ref)
                            for ref in (self.head, self.revision, self.tree, self.fixture_tree))

@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## 2026-12-20 · Hosted Lambda retention
+
+New public Lambda ZIP uploads request seven days. The receiver enforces both the original run age and actual artifact expiry. Only the exact one-to-seven-day workflow change qualifies for migration. Private claims and earlier uploads retain their original deadlines.
+
 ## 2026-12-19 · Candidate pipeline contract and Go ZIP validation
 
 Initial integration targets `release/0.1.0` from `feature/offline-foundation`.

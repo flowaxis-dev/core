@@ -34,6 +34,15 @@ class RevisionTests(unittest.TestCase):
             with self.subTest(index=index), patch.object(promotion, "git", side_effect=replies):
                 self.assertRaises(ValueError, promotion.lineage, *self.refs)
 
+    def test_only_retention_may_change_during_migration(self):
+        replies = self.replies[:-1] + [".github/workflows/feature.yml"]
+        delta = "header\n" * 5 + "-          retention-days: 1\n+          retention-days: 7"
+        with patch.object(promotion, "git", side_effect=replies + [delta]):
+            promotion.lineage(*self.refs)
+        for extra in ("\n+          overwrite: true", "0"):
+            with patch.object(promotion, "git", side_effect=replies + [delta + extra]):
+                self.assertRaises(ValueError, promotion.lineage, *self.refs)
+
     def test_distinct_revisions_before_network(self):
         for before in (self.release, self.main, self.base, "HEAD", "0", ""):
             with patch.object(promotion, "api") as api:

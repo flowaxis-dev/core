@@ -89,6 +89,14 @@ class GoArchiveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.claim(now=109)
 
+    def test_hosted_week_does_not_extend_private_claims(self):
+        args = self.record, self.api, self.ticket.digest
+        end = 90 + 7 * 86400
+        self.assertEqual(self.origin.verify(*args, end - 1, hosted=True), 90)
+        for now in (89, end):
+            self.assertRaises(ValueError, self.origin.verify, *args, now, hosted=True)
+        self.assertRaises(ValueError, self.origin.ticket, self.record, self.api, self.payload, 90 + 86400)
+
     def test_ineligible_before_storage(self):
         for payload in (b"fake", self.payload):
             record = dict(self.record, sha256=sha256(payload).hexdigest())

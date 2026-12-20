@@ -77,7 +77,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertRegex(upload["uses"], r"^actions/upload-artifact@[a-f0-9]{40}$")
         name = "lambda-${{ github.run_id }}-${{ github.run_attempt }}.zip"
         self.assertEqual(upload["with"], {"path": "${{ runner.temp }}/" + name, "archive": False,
-                                          "if-no-files-found": "error", "retention-days": 1, "overwrite": False})
+                                          "if-no-files-found": "error", "retention-days": 7, "overwrite": False})
         steps = yaml.safe_load((root / "check.yml").read_text())["jobs"]["delivery-simulation"]["steps"]
         download, = [s for s in steps if s.get("uses", "").startswith("actions/download-artifact@")]
         self.assertRegex(download["uses"], r"@[a-f0-9]{40}$")

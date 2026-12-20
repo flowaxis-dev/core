@@ -1,6 +1,6 @@
 # Offline origin signing and artifact custody
 
-The producer finalizes a completed build before transport. A separate process verifies the original bytes. This is an offline exercise with a disposable Ed25519 key. Feature has no signer or cloud credentials. Only the internal public Go Lambda fixture uses a one-day Actions artifact. The offline reviewer in [governance](governance.md) signs a different statement after comparing runs.
+The producer finalizes a completed build before transport. A separate process verifies the original bytes. This is an offline exercise with a disposable Ed25519 key. Feature has no signer or cloud credentials. Only the internal public Go Lambda fixture uses a seven-day Actions artifact. The offline reviewer in [governance](governance.md) signs a different statement after comparing runs.
 
 ## Boundary
 
@@ -502,6 +502,6 @@ For internal Core release PRs, Library checks and Lambda ZIP handoff start as se
 
 The receiver compares the PR number, head and base, both repository IDs, first attempt, merge candidate, Git tree, workflow, matrix, configuration and locks against the Feature preview. It requires one unexpired ZIP in the producer run. The artifact ID and SHA-256 must agree with the API and the Feature evidence. The download uses the selected run and artifact IDs. The runner verifies the raw file without extracting or executing it and passes the same path to the simulated Main test. There is no build fallback or second upload.
 
-A fork gets no transfer. Missing, ambiguous, stale or failed producers and retries block this rehearsal. Use a new candidate for a new qualification. The receiver is a separate check outside flowaxis-merge to avoid waiting on itself. Review both workflows. This is same-candidate consistency within the one-day Actions retention period. The PR controls the test code and cannot confer trusted production identity or global exactly-once consumption.
+A fork gets no transfer. Missing, ambiguous, stale or failed producers and retries block this rehearsal. Use a new candidate for a new qualification. The receiver is a separate check outside flowaxis-merge to avoid waiting on itself. Review both workflows. This is same-candidate consistency within the seven-day Actions retention period. The PR controls the test code and cannot confer trusted production identity or global exactly-once consumption.
 
-For synchronized internal release PRs, see [promotion across revisions](promotion-simulation.md#promotion-across-revisions). The current candidate and the previous Feature ZIP are downloaded by distinct IDs into separate directories. The earlier run must still be within the one-day window. No private retention claim is reopened.
+For synchronized internal release PRs, see [promotion across revisions](promotion-simulation.md#promotion-across-revisions). The current candidate and the previous Feature ZIP are downloaded by distinct IDs into separate directories. The earlier run must still be within the seven-day window. No private retention claim is reopened.
