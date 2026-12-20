@@ -2,6 +2,12 @@
 
 See [offline custody](custody.md) for the original ZIP handoff. Run the delivery-simulation job on a Core PR. It checks out the adapters at immutable revisions, builds two Linux arm64 packages from the same handler with different build flags and keeps both in runner temporary storage. The job has contents read access only. Public dependency installation may require network access. The simulation itself runs without AWS endpoints, tokens, providers or a cloud SDK.
 
+## Go MVP acceptance
+
+On a Core PR into release/X.Y.Z, the dedicated Lambda Feature call returns its evidence directly to delivery. The other matrix entries cannot overwrite it. The delivery runner repeats the native tests and build from pipeline.yaml, checks the executable ZIP and runs OpenTofu fmt, backend-disabled init and validate on the provider-free fixture. It compares the ZIP digest, configuration, lock map, compatibility matrix, profile, architecture, candidate revision, workflow revision, repository, event, run and attempt before sealing. Rerun the complete workflow after a failure to keep attempts aligned.
+
+The second unstripped build serves only as a different version for rollback. Separate processes seal and receive the declared ZIP. Tests compare the recovered bytes with the simulated PROD object and verify the tag. The signature is ephemeral. Feature supplies an unsigned same-run consistency check. On a PR into main, Feature is skipped by design and delivery runs as a standalone regression without that comparison. Release and Main jobs still run their own isolated scenarios.
+
 ## Model
 
 1. Core checks the configuration digest and validates pipeline.yaml. A separate fixture supplies the expected caller, repository, workflow, run, revision, destination and four distinct roles. Disabled HOM is ineligible. The mock compares synthetic issuer, audience, role, caller and time and accepts each session nonce once.

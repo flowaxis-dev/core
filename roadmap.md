@@ -10,7 +10,7 @@
 | P0 | OpenTofu and AWS adapters | F5 integrated in PR #1 | Keep synthetic authorization and state separate from operational gates |
 | P0 | Release/Main | F6 simulation in PR #1 | Qualify event provenance and durable evidence before real promotion |
 | P0 | Governance and versioning | F7 candidate in review | PR origin checks, identity, protected tags and checks |
-| P0 | Integrated MVP | Planned | Disposable end-to-end tests, documented rollback |
+| P0 | Integrated MVP | Offline in PR #1 | Reproduce the Go ZIP against Feature, validate OpenTofu, recover and promote exact bytes, exercise rollback |
 | Later | Optional IAM bootstrap | Offline preview | Independent authorization and testing |
 | P1 | Python, Terraform | Feature candidate | Qualify independent ZIP evidence and reviewed provider-free validation |
 | P2 | Other runtimes/clouds | Independent previews | Independent contract and integration tests |

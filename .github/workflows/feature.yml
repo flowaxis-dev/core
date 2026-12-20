@@ -289,7 +289,7 @@ jobs:
       - name: Check existing promotion without writing
         env:
           GH_TOKEN: ${{ github.token }}
-          TARGET: ${{ vars.FLOWAXIS_RELEASE }}
+          TARGET: ${{ github.base_ref || vars.FLOWAXIS_RELEASE }}
         run: python3 library/tools/gate.py
       - name: Record ephemeral evidence
         id: evidence

@@ -182,3 +182,9 @@ The original logical path follows the active storage generation. The supervisor 
 ## Automatic recovery of a missing gate
 
 Three fixed gate slots protect a common storage route. A restart can replace one missing slot before admitting writers. Route changes and retirement of available source authorities commit together. A verified legacy gate upgrades on restart and the authority format marker prevents reusing that upgrade path. Tests cover single-slot loss, migration, concurrent recovery, replay, conflicting survivors, journal ambiguity and interruption. This remains an offline exercise under a common filesystem locking authority.
+
+## 2026-12-20 - Go Lambda and OpenTofu consolidation
+
+Replaced the default Go package in delivery with the declarative Feature phases. A separate Lambda workflow output binds the reproduced ZIP to the same release PR attempt. OpenTofu validation precedes sealing. Delivery covers both received ZIPs through simulated Main and verifies publisher bytes. Profile versions come from the compatibility matrix. Preview and promotion share release syntax. Added regressions for evidence drift, IaC failure, invalid refs and non-boolean merge fields.
+
+Use the current PR checks for acceptance. No cross-run Go transport, production identity, real AWS operation or major alias is enabled. Keep recovery experiments separate from the consumer path.

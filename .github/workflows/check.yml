@@ -22,16 +22,26 @@ jobs:
       - run: |
           python tools/validate_pipeline.py examples/aws-lambda/pipeline.yaml
           python tools/validate_pipeline.py examples/aws-ecs/pipeline.yaml
+  lambda-feature:
+    name: integration (examples/aws-lambda)
+    if: startsWith(github.base_ref, 'release/')
+    uses: ./.github/workflows/feature.yml
+    with:
+      fixture: examples/aws-lambda
   integration:
     if: startsWith(github.base_ref, 'release/')
     strategy:
       fail-fast: false
       matrix:
-        fixture: [examples/aws-lambda, examples/aws-ecs, examples/aws-python]
+        fixture: [examples/aws-ecs, examples/aws-python]
     uses: ./.github/workflows/feature.yml
     with:
       fixture: ${{ matrix.fixture }}
   delivery-simulation:
+    needs: lambda-feature
+    if: >-
+      always() && !cancelled() && (needs.lambda-feature.result == 'success' ||
+      (github.base_ref == 'main' && needs.lambda-feature.result == 'skipped'))
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -44,15 +54,24 @@ jobs:
       - name: Exercise pinned identity and OCI readback mocks
         working-directory: adapters/cloud-aws
         run: python -m unittest discover -s tests -v
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
+        with:
+          tofu_version: '1.11.8'
+          tofu_wrapper: false
+      - name: Reproduce Feature and validate OpenTofu without a backend
+        id: declared
+        env:
+          FEATURE_RECORD: ${{ needs.lambda-feature.outputs.evidence }}
+        run: python -B -m integration.mvp
       - name: Seal completed offline builds at origin
+        env:
+          GO_DIGEST: ${{ steps.declared.outputs.digest }}
         id: origin
         run: |
           store="$RUNNER_TEMP/custody"
-          gozip="$RUNNER_TEMP/default.zip"
+          gozip="$RUNNER_TEMP/declared.zip"
           pyzip="$RUNNER_TEMP/handler.zip"
-          python -B adapters/runtime-go/tools/package_go.py examples/aws-lambda/app "$gozip" --arch arm64
-          digest=$(sha256sum "$gozip" | cut -d ' ' -f 1)
-          pin=$(python -B -m integration.custody_run seal aws-lambda "$store" --artifact "$gozip" --build-digest "$digest")
+          pin=$(python -B -m integration.custody_run seal aws-lambda "$store" --artifact "$gozip" --build-digest "$GO_DIGEST")
           echo "go_pin=$pin" >> "$GITHUB_OUTPUT"
           digest=$(python -B adapters/runtime-python/tools/package_python.py examples/aws-python/app "$pyzip")
           pin=$(python -B -m integration.custody_run seal aws-python "$store" --artifact "$pyzip" --build-digest "$digest")
@@ -65,16 +84,14 @@ jobs:
           store="$RUNNER_TEMP/custody"
           python -B -m integration.custody_run consume aws-lambda "$store" --pin "$GO_PIN"
           python -B -m integration.custody_run consume aws-python "$store" --pin "$PYTHON_PIN"
-          cmp "$RUNNER_TEMP/default.zip" "$store/received/aws-lambda.zip"
+          cmp "$RUNNER_TEMP/declared.zip" "$store/received/aws-lambda.zip"
           cmp "$RUNNER_TEMP/handler.zip" "$store/received/aws-python.zip"
       - name: Simulate delivery using recovered bytes
         env:
           PACKAGE_1: ${{ runner.temp }}/custody/received/aws-lambda.zip
-          PACKAGE_2: ${{ runner.temp }}/stripped.zip
+          PACKAGE_2: ${{ runner.temp }}/alternate.zip
           PYTHON_ZIP: ${{ runner.temp }}/custody/received/aws-python.zip
         run: |
-          export PHASE_JSON='{"parameters":["-trimpath","-ldflags=-w -s"],"env":{"GOARCH":"arm64"}}'
-          python adapters/runtime-go/tools/package_go.py examples/aws-lambda/app "$PACKAGE_2" --stage build
           PYTHONPATH=adapters/cloud-aws:adapters/iac-opentofu python -m unittest discover -s integration -p test_delivery.py -v
   release-simulation:
     permissions:
@@ -82,6 +99,9 @@ jobs:
     uses: ./.github/workflows/release.yml
   main-simulation:
     needs: [release-simulation, delivery-simulation, check]
+    if: >-
+      always() && !cancelled() && needs.release-simulation.result == 'success' &&
+      needs.delivery-simulation.result == 'success' && needs.check.result == 'success'
     permissions:
       contents: read
     uses: ./.github/workflows/main.yml
@@ -92,9 +112,9 @@ jobs:
   custody:
     permissions:
       contents: read
-    uses: flowaxis-dev/core/.github/workflows/custody.yml@73cabb08ca57849167e14c92b32122ac56fc1cc3
+    uses: flowaxis-dev/core/.github/workflows/custody.yml@f3739c9359de43eba0c143b0c34f6a1b1ed14255
   flowaxis-merge:
-    needs: [check, review, integration, delivery-simulation, release-simulation, main-simulation, custody]
+    needs: [check, review, integration, lambda-feature, delivery-simulation, release-simulation, main-simulation, custody]
     if: always()
     permissions: {}
     runs-on: ubuntu-24.04
@@ -106,9 +126,9 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os
-          expected = dict.fromkeys(["check","review","integration","delivery-simulation","release-simulation","main-simulation","custody"], "success")
+          expected = dict.fromkeys(["check","review","integration","lambda-feature","delivery-simulation","release-simulation","main-simulation","custody"], "success")
           if os.environ["GITHUB_BASE_REF"] == "main":
-              expected["integration"] = "skipped"
+              expected["integration"] = expected["lambda-feature"] = "skipped"
           actual = {name: job["result"] for name, job in json.loads(os.environ["RESULTS"]).items()}
           if actual != expected:
               raise SystemExit(f"Unexpected results {actual}")

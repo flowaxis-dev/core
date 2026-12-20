@@ -33,6 +33,15 @@ class WorkflowTests(unittest.TestCase):
     def test_simulations_are_read_only(self):
         root = Path(__file__).resolve().parents[1] / ".github"
         checks = yaml.safe_load((root / "workflows/check.yml").read_text())["jobs"]
+        job = checks["delivery-simulation"]
+        self.assertEqual(job["permissions"], {"contents": "read"})
+        self.assertEqual(checks[job["needs"]]["with"]["fixture"], "examples/aws-lambda")
+        steps = {step["id"]: step for step in job["steps"] if "id" in step}
+        self.assertEqual(steps["declared"]["env"]["FEATURE_RECORD"], "${{ needs.lambda-feature.outputs.evidence }}")
+        self.assertEqual(steps["origin"]["env"]["GO_DIGEST"], "${{ steps.declared.outputs.digest }}")
+        tofu, = [s for s in job["steps"] if s.get("uses", "").startswith("opentofu/setup-opentofu@")]
+        self.assertRegex(tofu["uses"], r"@[0-9a-f]{40}$")
+        self.assertEqual(tofu["with"], {"tofu_version": MATRIX["tools"]["opentofu"], "tofu_wrapper": False})
         self.assertIn("release-simulation", checks["main-simulation"]["needs"])
         for name in ("release", "main"):
             job = checks[name + "-simulation"]

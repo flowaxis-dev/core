@@ -2,7 +2,7 @@
 
 Central orchestration and declarative configuration for reusable multi-language, multi-cloud CI/CD. Development preview: no stable `v1` workflow is published yet.
 
-The initial slice contains the candidate v1 schema and offline validator. See `docs/architecture.md`, `roadmap.md` and `examples/`. Feature checks Go with OpenTofu and a dependency-free Python ZIP with a provider-free Terraform example. See [Feature](docs/feature.md) and [offline evidence](docs/governance.md) for qualification limits.
+Start with [the Go Lambda pipeline](examples/aws-lambda/pipeline.yaml). On a Core release PR, Feature tests Go and validates OpenTofu. Delivery reproduces the ZIP, checks the Feature evidence and promotes the recovered bytes in a simulation. See `docs/architecture.md`, `roadmap.md` and `examples/`. Feature checks Go with OpenTofu and a dependency-free Python ZIP with a provider-free Terraform example. See [Feature](docs/feature.md) and [offline evidence](docs/governance.md) for qualification limits.
 
 ## Local validation
 
@@ -22,11 +22,11 @@ Check an offline Go package with `python tools/validate_zip.py sample.zip --arch
 
 ## Feature preview
 
-See [Feature integration](docs/feature.md) for the two tested consumer layouts, pinned tool revisions, result gates and read-only promotion preview. Start with the Lambda example. No major tag or authenticated deployment is available.
+See [Feature integration](docs/feature.md) for the three tested fixtures, pinned tool revisions, result gates and read-only promotion preview. Start with the Lambda example. No major tag or authenticated deployment is available.
 
 ## Delivery simulation
 
-The [F5 integration test](docs/delivery-simulation.md) exercises synthetic OIDC, publication, saved-plan approval, apply, Lambda promotion and rollback in an independent PR job. It grants no cloud access.
+The [F5 integration test](docs/delivery-simulation.md) exercises synthetic OIDC, publication, saved-plan approval, apply, Lambda promotion and rollback in a read-only PR job that consumes Go Feature evidence. It grants no cloud access.
 
 ## Release and Main
 
