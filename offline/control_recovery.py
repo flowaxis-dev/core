@@ -93,10 +93,10 @@ def _publish(path, slot, policy, salt, history, routes):
         os.link(fresh, path)
 
 
-def restore_missing(base, controls, root):
+def restore_missing(base, controls, root, seal):
     if all(p.is_file() for p in controls):
         return
-    with closing(_open(base/"root", "rw")) as db, db:
+    with closing(_open(seal, "rw")) as db, db:
         db.execute("BEGIN IMMEDIATE")
         digest, routes = _tip(db, "main", root)
         missing = []

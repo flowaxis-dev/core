@@ -433,3 +433,15 @@ New enrollments use a SQLite root with an append-only checkpoint and route histo
 On resume or recovery the supervisor locks the root before repairing absent controls. It checks every surviving control and active working file against the recorded slot, enrollment and checkpoint. At least one matching live history must remain. The supervisor builds each replacement in a temporary directory beside the destination, closes it and installs it with an exclusive hard link. The filesystem must support hard links. A retry verifies the first completed installation before finishing the second. A pending intent still requires normal reconciliation before traffic resumes.
 
 Missing roots, orphaned control journals and conflicting evidence block recovery. Archived exports alone cannot reconstruct the last pending intent. Legacy static roots cannot authorize this repair. The supervisor never prompts for hashes, sequences or a choice of backup.
+
+### Retained supervisor and operator host loss
+
+For new offline deployments, host_recovery.start(base, identity, key, checkpoint, escrow, journals) provisions once. Each operator startup uses host_recovery.resume(base, escrow, journals). The supervisor supplies the trusted deployment location and original keeper bindings. No user chooses a receipt, digest, sequence, export or recovery mode.
+
+- anchor holds the authoritative SQLite root and the restart lock. Exclude it from both host and vault backups.
+- vault holds the two controls, two working histories and signed exports. The checkpoint stays in the same attached transaction as the histories.
+- host contains the replaceable operator registry and its two mirrors. The keeper services and their signing keys must survive independently.
+
+The supervisor serializes restarts. A missing host directory triggers recovery. It verifies the latest retained generation, signed exports and policy, stages three fresh databases and reserves the exact rebuild-set event before installing the directory. After a crash the reservation distinguishes a prefix awaiting deposits from a successor awaiting confirmation. A previously signed local change is reconciled first. Ambiguous external operations stay blocked. An existing stale or incomplete host is preserved and rejected. A normal restart adds no events.
+
+Fence former writers before recovery. The offline fixture models a trusted supervisor with separate directories on one machine and requires local SQLite transaction support and atomic directory rename. It does not implement cross-machine locking, independent administration or detection of coordinated rollback of every retained domain. Missing trust evidence blocks recovery. Channel private keys are never reconstructed and a revoked channel remains inactive.

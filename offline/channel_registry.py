@@ -63,6 +63,10 @@ def _successor_receipt(identity, previous, rows):
     return _receipt(identity, rows)
 
 
+def _rebuild_row(rows):
+    return (len(rows)+1, "rebuild-set", *rows[-1][2:])
+
+
 def _validate_successor(rows):
     # The surviving receipt authenticates the prefix. Check the one unpinned event.
     seq, event, fingerprint, pin = rows[-1]
@@ -212,7 +216,7 @@ class Registry:
         for target, slot in zip(paths, _SLOTS, strict=True):
             _initialize(target, identity, slot)
         with _open(paths, identity, _SLOTS, write=True) as (db, schemas, _):
-            rows.append((len(rows)+1, "rebuild-set", *rows[-1][2:]))
+            rows.append(_rebuild_row(rows))
             _validate_successor(rows)
             if export_trust is not None:
                 export_trust.reserve(owner, _intent(identity, receipt, rows[-1]))

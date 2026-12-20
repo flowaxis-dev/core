@@ -162,3 +162,7 @@ Tests cover single and double loss, stale histories, interrupted publication, lo
 ## Automatic recovery of protected controls
 
 New managed enrollments bind the complete confirmed and pending histories and active routes to the supervisor root. Restart can restore one or both missing controls with no caller input. Seven regression tests cover loss after revocation, interruption, concurrent restart, partial deposits, stale replicas, root rollback, profile downgrade and insufficient evidence. Static-root enrollments keep their existing inspection path. Independent retention of the root across host loss remains open.
+
+## Independent root retention and automatic operator recovery
+
+The retained profile keeps the root outside the operator host and its archive vault. On restart the supervisor reconstructs a missing registry and both mirrors from verified signed history, reserves a rebuild and resumes interrupted publication. Eleven regression cases exercise loss, concurrent restart, interruption, stale backups, missing proof and policy mismatch. The private offline drill preserved revocation through two consecutive operator losses and a further restart. Physical separation, independent writer fencing and recovery after loss of the retained domains remain outside this simulation.

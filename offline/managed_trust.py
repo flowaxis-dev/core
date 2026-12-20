@@ -37,6 +37,10 @@ class ManagedTrust(ExportTrust):
     protected: bool = False
     _writers = ("main", "peer", "east", "west")
 
+    @staticmethod
+    def _seal(base):
+        return base / "root"
+
     @classmethod
     def start(cls, base, owner, journals):
         """Provision once under a new supervisor directory."""
@@ -49,13 +53,13 @@ class ManagedTrust(ExportTrust):
         with floors._live(write=True) as (db, *_):
             for schema in ("main", "peer"):
                 control_recovery.routes_table(db, schema)
-            control_recovery.create(base / "root", floors.root, db)
+            control_recovery.create(cls._seal(base), floors.root, db)
         return cls.resume(base, owner, journals)
 
     @classmethod
     def open(cls, base, journals=None):
         base = base.resolve()
-        root = base / "root"
+        root = cls._seal(base)
         if root.is_symlink() or not root.is_file():
             raise ValueError("missing supervisor root")
         if root.stat().st_size == 96:
@@ -127,17 +131,17 @@ class ManagedTrust(ExportTrust):
     @contextmanager
     def _live(self, write=False):
         if self.protected:
-            control_recovery.restore_missing(self.base, self.paths, self.root)
+            control_recovery.restore_missing(self.base, self.paths, self.root, self._seal(self.base))
         with super()._live(write=True) as state:
             salt = state[0].execute("SELECT salt FROM main.scope WHERE id=1").fetchone()[0]
             if self.protected != salt.startswith("managed-v2/"):
                 raise ValueError("wrong supervisor profile")
             if self.protected:
-                control_recovery.checkpoint(state[0], self.base/"root", self.root)
+                control_recovery.checkpoint(state[0], self._seal(self.base), self.root)
             self._work(state[0], state[1])
             yield state
             if self.protected:
-                control_recovery.checkpoint(state[0], self.base/"root", self.root, advance=True)
+                control_recovery.checkpoint(state[0], self._seal(self.base), self.root, advance=True)
 
     def ready(self, owner):
         with self._live() as (_, policy, _, receipt, _, pending):
