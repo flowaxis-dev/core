@@ -174,3 +174,7 @@ The fenced profile serializes takeovers against active sessions and rejects old 
 ## Automatic supervisor replacement and isolated copy rejection
 
 New fenced enrollments separate the locking authority from the recoverable supervisor. Resume restores a missing supervisor from the independently committed session and checkpoint. Takeovers check the enrolled deployment and database identities. A copied deployment cannot issue a session from its local state. Nine new tests exercise interrupted and concurrent replacement, joint loss during revocation, isolated copies, orphaned journals and stale session replay. The earlier supervisor-loss regression now exercises loss of the independent authority. All checks assume a trusted local filesystem and surviving keeper services.
+
+## Storage migration and authority continuity
+
+The original logical path follows the active storage generation. The supervisor can migrate proactively or on loss of the active directory or either authority record. The common gate commits the new route and retires surviving sources before reconstruction can write a keeper event. Twelve regression cases cover the previous layout, planned and automatic migration, concurrency, reservation checks, interrupted switches and rejection of old authority records. The exercise assumes a surviving common gate and at least one enrolled authority. Physical device failover is outside this local profile.

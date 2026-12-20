@@ -5,10 +5,12 @@ from threading import local
 from typing import Callable
 import json
 import os
+import secrets
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from offline import control_recovery as controls, host_recovery as host, supervisor_custody as custody
+from offline import intent_custody
 from offline.export_trust import _initialize, _root
 from offline.managed_trust import _archives, _floors
 
@@ -38,7 +40,7 @@ class _Trust(host._RetainedTrust):
         custody.checkpoint(db, self.base.parent, _snapshot(db), advance)
 
 
-def _session(base, token):
+def _session(home, base, token):
     held = local()
 
     @contextmanager
@@ -47,7 +49,9 @@ def _session(base, token):
         if getattr(held, "active", False):
             yield
             return
-        with custody.gate(base, False):
+        with custody.gate(home, False) as (_, active, _):
+            if base != active:
+                raise ValueError("stale writer session")
             custody.check_session(base, token)
             held.active = True
             try:
@@ -69,14 +73,65 @@ def start(base, identity, key, checkpoint, escrow, journals):
     return resume(base, escrow, journals)
 
 
-def resume(base, escrow, journals):
-    base = base.resolve()
-    with custody.gate(base, True):
-        token, saved = custody.takeover(base)
-        _restore(base, escrow, journals, json.loads(saved))
-        owner = host._restart(base/"host", _Trust.open(base/"vault", journals), escrow, journals)
-        owner.export_trust = replace(owner.export_trust, session=_session(base, token))
-        return owner
+def resume(base, escrow, journals, *, migrate=False):
+    """Follow the committed storage route, even after loss of the original directory."""
+    home = base.resolve()
+    with custody.gate(home, True) as (db, active, missing):
+        if migrate or missing:
+            _migrate(db, home, active, escrow, journals)
+        else:
+            return _resume(home, active, escrow, journals)
+    # Commit the routing change before a keeper can sign a rebuild. A crash here
+    # leaves the next ordinary restart on the new route, with the old one fenced.
+    with custody.gate(home, True) as (_, active, missing):
+        if missing:
+            raise ValueError("incomplete migration target")
+        return _resume(home, active, escrow, journals)
+
+
+def _migrate(db, home, active, escrow, journals):
+    saved = custody.migration_snapshot(active)
+    target = home.with_name("storage-" + secrets.token_hex(16))
+    target.mkdir()
+    custody.domain(target).mkdir()
+    custody.seed(target, saved)
+    custody.takeover(target)
+    pair = journals()
+    _restore(target, escrow, lambda: pair, json.loads(saved))
+    with _Trust.open(target/"vault", journals)._live() as (_, policy, seq, receipt, _, pending):
+        identity = json.loads(policy)[0]
+        _verify_tail(escrow, identity, pair, seq, receipt, pending)
+    custody.activate(db, home, active, target)
+
+
+def _verify_tail(escrow, identity, pair, seq, receipt, pending):
+    # Archive verification covers the confirmed prefix. Check every later
+    # deposit before retiring a source, without asking either keeper to sign.
+    if not pending:
+        if any(len(journal) != seq for journal in pair):
+            raise ValueError("unreserved keeper deposit")
+        return
+    rows = escrow.reconstruct(identity, receipt, tuple(j[:seq] for j in pair))
+    rebuild = host.registry._rebuild_row(rows)
+    if pending != [(seq+1, host.registry._intent(identity, receipt, rebuild))]:
+        escrow.pending(identity, rows, pair, pending[0][1])
+        return
+    rows.append(rebuild)
+    expected = intent_custody._statement(identity, rows)
+    for signer, journal in zip(escrow.signers(identity, rows), pair, strict=True):
+        if len(journal) == seq:
+            continue
+        if len(journal) != seq+1 or journal[-1][0] != expected:
+            raise ValueError("unexpected rebuild deposit")
+        intent_custody.verify_armor(expected, journal[-1][1], signer, intent_custody.DOMAIN)
+
+
+def _resume(home, base, escrow, journals):
+    token, saved = custody.takeover(base)
+    _restore(base, escrow, journals, json.loads(saved))
+    owner = host._restart(base/"host", _Trust.open(base/"vault", journals), escrow, journals)
+    owner.export_trust = replace(owner.export_trust, session=_session(home, base, token))
+    return owner
 
 
 def _restore(base, escrow, journals, saved):
