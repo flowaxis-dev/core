@@ -2,7 +2,7 @@
 
 Central orchestration and declarative configuration for reusable multi-language, multi-cloud CI/CD. Development preview: no stable `v1` workflow is published yet.
 
-Start with [the Go Lambda pipeline](examples/aws-lambda/pipeline.yaml). On a Core release PR, Feature tests Go and validates OpenTofu. Delivery reproduces the ZIP, checks the Feature evidence and promotes the recovered bytes in a simulation. See `docs/architecture.md`, `roadmap.md` and `examples/`. Feature checks Go with OpenTofu and a dependency-free Python ZIP with a provider-free Terraform example. See [Feature](docs/feature.md) and [offline evidence](docs/governance.md) for qualification limits.
+Start with [the Go Lambda pipeline](examples/aws-lambda/pipeline.yaml). On a Core release PR, Feature tests Go and validates OpenTofu. A separate delivery runner receives the original ZIP from the build job, checks the Feature evidence and promotes the recovered bytes in a simulation. See `docs/architecture.md`, `roadmap.md` and `examples/`. Feature checks Go with OpenTofu and a dependency-free Python ZIP with a provider-free Terraform example. See [Feature](docs/feature.md) and [offline evidence](docs/governance.md) for qualification limits.
 
 ## Local validation
 

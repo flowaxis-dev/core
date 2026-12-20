@@ -129,6 +129,24 @@ jobs:
             digest=$(python3 library/tools/validate_zip.py "$RUNNER_TEMP/build.zip" --arch "$ARCH")
           fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Stage the public Core Lambda ZIP only
+        id: transfer
+        if: >-
+          github.repository_id == '1500091493' && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.id == 1500091493 && startsWith(github.base_ref, 'release/') &&
+          inputs.fixture == 'examples/aws-lambda' && needs.source.outputs.language == 'go' &&
+          needs.source.outputs.kind == 'zip' && needs.source.outputs.arch == 'arm64'
+        run: |
+          test ! -L "$RUNNER_TEMP/build.zip"
+          cp "$RUNNER_TEMP/build.zip" "$RUNNER_TEMP/lambda-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.transfer.outcome == 'success'
+        with:
+          path: ${{ runner.temp }}/lambda-${{ github.run_id }}-${{ github.run_attempt }}.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: false
   test:
     needs: source
     runs-on: ubuntu-24.04

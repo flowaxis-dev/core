@@ -60,3 +60,28 @@ class WorkflowTests(unittest.TestCase):
                 self.assertRegex(step["with"]["ref"], r"^[0-9a-f]{40}$")
                 name = step["with"]["repository"].split("/")[1]
                 self.assertEqual(step["with"]["ref"], MATRIX["adapters"][name])
+
+    def test_only_internal_lambda_transfers_one_raw_zip(self):
+        root = Path(__file__).resolve().parents[1] / ".github/workflows"
+        build = yaml.safe_load((root / "feature.yml").read_text())["jobs"]["build"]["steps"]
+        stage, upload = build[-2:]
+        for condition in ("github.repository_id == '1500091493'", "github.event_name == 'pull_request'",
+                          "github.event.pull_request.head.repo.id == 1500091493",
+                          "startsWith(github.base_ref, 'release/')", "inputs.fixture == 'examples/aws-lambda'",
+                          "needs.source.outputs.language == 'go'", "needs.source.outputs.kind == 'zip'",
+                          "needs.source.outputs.arch == 'arm64'"):
+            self.assertIn(condition, stage["if"])
+        self.assertNotIn("||", stage["if"])
+        self.assertEqual(stage["id"], "transfer")
+        self.assertEqual(upload["if"], "steps.transfer.outcome == 'success'")
+        self.assertRegex(upload["uses"], r"^actions/upload-artifact@[a-f0-9]{40}$")
+        name = "lambda-${{ github.run_id }}-${{ github.run_attempt }}.zip"
+        self.assertEqual(upload["with"], {"path": "${{ runner.temp }}/" + name, "archive": False,
+                                          "if-no-files-found": "error", "retention-days": 1, "overwrite": False})
+        steps = yaml.safe_load((root / "check.yml").read_text())["jobs"]["delivery-simulation"]["steps"]
+        download, = [s for s in steps if s.get("uses", "").startswith("actions/download-artifact@")]
+        self.assertRegex(download["uses"], r"@[a-f0-9]{40}$")
+        self.assertEqual(download["if"], "needs.lambda-feature.result == 'success'")
+        self.assertEqual(download["with"], {"name": name, "path": "${{ runner.temp }}/feature-zip",
+                                            "skip-decompress": True, "digest-mismatch": "error"})
+        self.assertLess(steps.index(download), next(i for i, s in enumerate(steps) if s.get("id") == "declared"))

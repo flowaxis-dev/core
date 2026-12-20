@@ -58,9 +58,17 @@ jobs:
         with:
           tofu_version: '1.11.8'
           tofu_wrapper: false
-      - name: Reproduce Feature and validate OpenTofu without a backend
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: needs.lambda-feature.result == 'success'
+        with:
+          name: lambda-${{ github.run_id }}-${{ github.run_attempt }}.zip
+          path: ${{ runner.temp }}/feature-zip
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Verify the original Lambda ZIP and validate OpenTofu without a backend
         id: declared
         env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
           FEATURE_RECORD: ${{ needs.lambda-feature.outputs.evidence }}
         run: python -B -m integration.mvp
       - name: Seal completed offline builds at origin
@@ -112,7 +120,7 @@ jobs:
   custody:
     permissions:
       contents: read
-    uses: flowaxis-dev/core/.github/workflows/custody.yml@f3739c9359de43eba0c143b0c34f6a1b1ed14255
+    uses: flowaxis-dev/core/.github/workflows/custody.yml@2f96a0b587cfba25a61ac88cebd9f96303a3451f
   flowaxis-merge:
     needs: [check, review, integration, lambda-feature, delivery-simulation, release-simulation, main-simulation, custody]
     if: always()

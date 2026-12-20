@@ -1,6 +1,6 @@
 # Offline origin signing and artifact custody
 
-The producer finalizes a completed build before transport. A separate process verifies the original bytes. This is an offline exercise with a disposable Ed25519 key. Feature has no signer, credentials or upload step. The offline reviewer in [governance](governance.md) signs a different statement after comparing runs.
+The producer finalizes a completed build before transport. A separate process verifies the original bytes. This is an offline exercise with a disposable Ed25519 key. Feature has no signer or cloud credentials. Only the internal public Go Lambda fixture uses a one-day Actions artifact. The offline reviewer in [governance](governance.md) signs a different statement after comparing runs.
 
 ## Boundary
 
@@ -26,11 +26,11 @@ cmp "$zip" "$work/received/aws-python.zip"
 python -B -m integration.custody_run inspect aws-python "$work" --pin "$pin"
 ```
 
-Use aws-lambda for the Go ZIP and aws-ecs for an OCI tar. Supply the file SHA-256 for both. The library delivery check exercises Go and Python on one runner in separate processes. The private rehearsal also moves bundles between local directories. No GitHub artifact storage, AWS service, registry write or cross-run promotion permission is involved. A protected production issuer, independently authenticated control channel, durable retention and recovery policy remain unqualified.
+Use aws-lambda for the Go ZIP and aws-ecs for an OCI tar. Supply the file SHA-256 for both. The Go ZIP crosses from the Feature build runner to the delivery runner before the local signing exercise. Python packaging remains local to delivery. The private rehearsal also moves bundles between local directories. GitHub Actions stores the public Go sample temporarily. No AWS service, registry write or cross-run promotion permission is involved. A protected production issuer, independently authenticated control channel, durable retention and recovery policy remain unqualified.
 
 ## Separate hosted runners
 
-The Library checks caller pins custody.yml by commit. Inside that workflow the checkout for build, issuer and receiver is 59fa4bfcf1c79e5d10a0f03b80173f5758746900. The reviewed Python adapter packages only the public handler. The signed source and executor are that fixed Core revision, never the candidate. Compare the two pins against the reviewed files before accepting a caller change. Rotate the code pin first, then the workflow pin.
+The Library checks caller pins custody.yml by commit. Inside that workflow the checkout for build, issuer and receiver is b9b72e6d86b9d1e7acfaf684223102d1a444657e. The reviewed Python adapter packages only the public handler. The signed source and executor are that fixed Core revision, never the candidate. Compare the two pins against the reviewed files before accepting a caller change. Rotate the code pin first, then the workflow pin.
 
 The issuer accepts only the reviewed ZIP digest, the Core repository ID on both PR sides, the expected caller path, PR merge ref, target branch and hosted runner context. It executes no fixture tests or PR checkout. It generates a disposable key in a private temporary directory and exports only public material. The relay has no checkout or repository permissions. The receiver takes the full envelope digest, receipt and verification key directly from the issuer job, independently of the relayed bytes. It creates the content-addressed file exclusively, verifies the signature and current run and attempt, and checks the original package digest without rebuilding.
 
@@ -488,7 +488,7 @@ This local model requires trusted paths, stable file identities, rollback journa
 
 ## Go Lambda ZIP across Core runs
 
-The private controller uses offline.go_zip with the existing retention archive and witness. The public workflow needs no additional permissions, secret, upload or manual digest. Each candidate comes from the reviewed PR snapshot and Git objects. Use the Git blob hashes for pipeline.yaml and lock files to avoid checkout line ending changes. The fixture tree covers the entire example, including app and infra.
+The private controller uses offline.go_zip with the existing retention archive and witness. The private archive is independent of the same-run Actions artifact and requires no extra CI permissions or secret. Each candidate comes from the reviewed PR snapshot and Git objects. Use the Git blob hashes for pipeline.yaml and lock files to avoid checkout line ending changes. The fixture tree covers the entire example, including app and infra.
 
 1. For a successful first-attempt Core PR, compare the Feature record with its API run, workflow revision, candidate tree, matrix and locally reproduced Linux arm64 ZIP. Candidate.ticket checks the ZIP layout and digest. Sign the resulting ticket under the retention namespace outside CI and call retain once. Keep the original candidate, public key, ticket and witness identity outside the archive.
 2. After the producer exits, independently review a later successful PR run. Call receive with the retained ticket, both candidates, new Feature record and observed API data. Require the same example tree, configuration, locks and exact ZIP digest. An unrelated documentation change may change the repository tree. An attempt retry cannot replace either run. Both observations must be fresh at verification and the receiver must start after retention.

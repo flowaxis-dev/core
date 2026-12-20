@@ -88,3 +88,5 @@ For new offline deployments use offline.fenced_host.start once and fenced_host.r
 Keep the Lambda Feature result separate from matrix outputs. Derive Go phases and lock fingerprints from prepare(). Exercise integration/mvp.py and both promotion modes before changing delivery. A same-run digest match grants no deployment authority.
 
 For Go ZIP retention, read docs/custody.md and reuse offline.go_zip with a separately pinned witness. Derive candidate expectations from Git and reviewed run metadata. Keep archive controls and signing outside CI. Never renew a consumed observation or accept a rerun as a new receiver.
+
+Only same-repository Core release PRs may transfer the public Lambda ZIP. Keep the raw file scoped to its run and attempt, with one-day Actions retention. Validate against Feature before sealing. Never rebuild on a failed transfer or upload consumer outputs.

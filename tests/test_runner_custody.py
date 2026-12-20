@@ -74,12 +74,12 @@ class RunnerTests(unittest.TestCase):
         caller = yaml.safe_load((workflows / "check.yml").read_bytes())["jobs"]
         self.assertIn("custody", caller["flowaxis-merge"]["needs"])
         self.assertEqual(caller["custody"]["uses"],
-                         "flowaxis-dev/core/.github/workflows/custody.yml@f3739c9359de43eba0c143b0c34f6a1b1ed14255")
+                         "flowaxis-dev/core/.github/workflows/custody.yml@2f96a0b587cfba25a61ac88cebd9f96303a3451f")
         workflow = yaml.safe_load((workflows / "custody.yml").read_bytes())
         jobs = workflow["jobs"]
         self.assertEqual(workflow["permissions"], {"contents": "read"})
         self.assertEqual(jobs["relay"]["permissions"], {})
-        self.assertEqual(workflow["env"]["REVIEWED_SHA"], "59fa4bfcf1c79e5d10a0f03b80173f5758746900")
+        self.assertEqual(workflow["env"]["REVIEWED_SHA"], "b9b72e6d86b9d1e7acfaf684223102d1a444657e")
         for name in ("issuer", "receive"):
             job = jobs[name]
             self.assertNotIn("permissions", job)

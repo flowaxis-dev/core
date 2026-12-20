@@ -192,3 +192,7 @@ Use the current PR checks for acceptance. No cross-run Go transport, production 
 ## 2026-12-20 - Witnessed Go ZIP between PR runs
 
 Added offline.go_zip over the existing ticket, witness and single-consumption ledger. A second successful PR run must match the complete Lambda example and report the same ZIP. Tests cover restart, replay, incomplete storage, drift, stale or premature runs, foreign callers and invalid ZIPs. The private controller retains reproduced bytes separately from CI. The hosted workflow and adapter pins are unchanged. No publication or production rollout.
+
+## 2026-12-20 - Original ZIP handoff between hosted runners
+
+The internal Lambda build uploads only its verified ZIP. A distinct delivery runner downloads it without extraction, validates the ZIP and checks its SHA-256, candidate tree, head, workflow and run evidence. Release delivery builds only the alternate rollback fixture. Main-target standalone regression keeps its own build. Tests cover absent, ambiguous and substituted input plus transfer scope. The public sample is retained for one day. The private cross-run archive and production authorization remain separate.
