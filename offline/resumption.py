@@ -11,6 +11,7 @@ from offline.archive import _decode
 from offline.guard import verify_armor
 from offline.reconciliation import SEATS, reconcile
 from offline.references import receipt
+from offline.transfer import Transfer
 from offline.witness import append_only, key_id
 
 ENROLL = "flowaxis-ci-drill-enroll-v1"
@@ -56,6 +57,19 @@ class Ledger:
     identity: str
     custody: Path | None = None
     expected_tip: str | None = None
+    transfer: Transfer | None = None
+
+
+def _delivery(db, ledger):
+    rows = db.execute("SELECT seq,tip FROM keeper.receipts ORDER BY seq DESC LIMIT 2").fetchall()
+    seq, tip = rows[0]
+    return ledger.identity, seq, rows[1][1] if len(rows) > 1 else None, tip
+
+
+def _send(ledger, action, delivery):
+    request = (action, *delivery)
+    if ledger.transfer.exchange(*request) != request:
+        raise ValueError("incorrect custody acknowledgement")
 
 
 def _state(db):
@@ -113,6 +127,8 @@ def _uri(path, mode):
 def _transaction(ledger, *, create=False, write=False, recover=False):
     if not isinstance(ledger, Ledger):
         raise ValueError("supervisor anchor required")
+    if ledger.transfer is not None and (ledger.identity != ledger.transfer.identity or ledger.custody is None):
+        raise ValueError("foreign receipt scope")
     if ledger.custody is None:
         if write or recover or ledger.expected_tip is not None:
             raise ValueError("custody required")
@@ -146,12 +162,24 @@ def _transaction(ledger, *, create=False, write=False, recover=False):
                 raise ValueError("custody required")
             else:
                 _verify_history(db, ledger)
+                bound = db.execute("SELECT 1 FROM main.sqlite_schema WHERE name='external_transfer'").fetchone()
+                if bool(bound) != (ledger.transfer is not None):
+                    raise ValueError("unexpected transfer profile")
+                if ledger.transfer and not recover:
+                    _send(ledger, "check", _delivery(db, ledger))
         yield db
         if write:
             _checkpoint(db)
+        if ledger.transfer and (write or recover):
+            delivery = _delivery(db, ledger)
+            if write:
+                _send(ledger, "prepare", delivery)
+    # Returning a challenge or result requires the custodian's durable acknowledgement.
+    if ledger.transfer and (write or recover):
+        _send(ledger, "confirm", delivery)
 
 
-def provision(path, approvers, *, anchor, custody):
+def provision(path, approvers, *, anchor, custody, transfer=None):
     """Retain the returned identity and anchor location outside ledger backups."""
     pins = tuple(key_id(k) for k in approvers)
     if len(pins) != 2 or len(set(pins)) != 2:
@@ -160,11 +188,14 @@ def provision(path, approvers, *, anchor, custody):
         raise ValueError("fresh separate supervisor database required")
     if custody.exists() or custody.resolve().parent in (path.resolve().parent, anchor.resolve().parent):
         raise ValueError("fresh separate custody directory required")
-    ledger = Ledger(path, anchor, secrets.token_hex(32), custody)
+    identity = transfer.identity if transfer else secrets.token_hex(32)
+    ledger = Ledger(path, anchor, identity, custody, transfer=transfer)
     path.touch(exist_ok=False)
     anchor.touch(exist_ok=False)
     custody.touch(exist_ok=False)
     with _transaction(ledger, create=True, write=True) as db:
+        if transfer:
+            db.execute("CREATE TABLE external_transfer(version INTEGER)")
         db.execute("CREATE TABLE supervisor.states(seq INTEGER PRIMARY KEY, digest TEXT NOT NULL)")
         db.execute("CREATE TABLE keeper.receipts(seq INTEGER PRIMARY KEY, tip TEXT NOT NULL)")
         db.execute("CREATE TRIGGER keeper.receipts_insert BEFORE INSERT ON receipts "
@@ -185,6 +216,17 @@ def provision(path, approvers, *, anchor, custody):
         db.execute("CREATE TABLE probes(digest TEXT PRIMARY KEY, result BLOB NOT NULL)")
         append_only(db, "enrollments", "source")
         append_only(db, "probes", "digest")
+    return ledger
+
+
+def recover_provision(ledger, approvers):
+    """Reconcile only a committed initial checkpoint with its preassigned operator identity."""
+    if ledger.transfer is None:
+        raise ValueError("transfer required")
+    with _transaction(ledger, recover=True) as db:
+        _authorize(db, approvers)
+        if _delivery(db, ledger)[1] != 1:
+            raise ValueError("drill already advanced")
     return ledger
 
 

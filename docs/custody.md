@@ -225,3 +225,16 @@ Keep the custody file in a different directory and backup set from both other da
 After a confirmed commit, a separate reader can export custody_tip(keeper_path) and retain it outside all three stores. For exact-state verification set Ledger.expected_tip to that independently retained value before reopening. The check runs inside the same transaction as the operation. A successful write advances the tip. A stale pin also blocks a legitimate update after a lost acknowledgement. Freeze and reconcile such a mismatch independently. Never refresh the expected value from files under review.
 
 The writer can access all three files. Directory separation alone cannot enforce administrative isolation. Without an independent current pin, restoring all three files together falls outside the model. Restoring the pin too or compromising the host remains out of scope. The drill does not change the frozen incident or authorize deployment.
+
+## Durable handoff to an offline custodian
+
+For a new independent drill, run offline.transfer.provision once in a separate custodian process. Retain its returned identity separately before creating local files. Route a trusted private channel to that custodian alone. Construct Transfer(identity, exchange) with the channel callback and pass transfer= to resumption.provision. Keep this binding when reopening Ledger. The local schema binds the profile. Existing drills retain their original profile.
+
+Only the custodian opens its database. For each request the channel calls offline.transfer.exchange(path, action, identity, seq, previous, tip) and returns the exact five request fields as a tuple after commit. The first previous value is None. The custodian needs no incident data, artifacts, secrets, ledger or supervisor mounts. It serializes writers, retains ordered preparation and confirmation events and permits a read-only check of the latest confirmed receipt.
+
+1. Check the current confirmed receipt before writing. Reserve the exact successor while the local transaction is open. No other successor can advance from that position.
+2. Commit locally, then confirm the reservation. Return the challenge or result only on a matching acknowledgement. Inspection checks the confirmed tip without updating it.
+3. After a lost initial acknowledgement, reconstruct Ledger with the same paths, identity and transfer. Call recover_provision with the original approvers. For later acknowledgements use recover with the original incident and signed evidence. Recovery confirms only a matching reservation or replays its acknowledgement. It cannot create a reservation. An explicit expected_tip remains an exact-state constraint.
+4. If the custodian reserved a receipt but local commit failed, preserve all files and stop. An old local snapshot could also indicate rollback. Never clear the reservation or switch profiles to continue.
+
+This is a synchronous offline protocol. The caller must authenticate and bound the channel. The echoed tuple detects a wrong response but does not authenticate a peer. The model assumes a separately retained custodian database, a trusted supervisor and one active owner. Coordinated rollback of the custodian and local stores, host compromise and hardware power loss remain unqualified.

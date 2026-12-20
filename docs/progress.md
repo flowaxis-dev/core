@@ -100,3 +100,7 @@ Enrollment signatures and release challenges bind the supervisor-issued ledger i
 ## Coordinated rollback drill
 
 A separate receipt database advances with the supervisor and enrollment ledger. Tests restore the pending pair after consumption, substitute or omit custody, change an earlier supervisor state and restore all three files against a retained tip. Pending and completed recovery still use the original signatures. The offline writer shares a host with the stores. Independent administration and durable external pin transfer remain open.
+
+## Durable receipt handoff
+
+The independent profile reserves a receipt before local commit and confirms it afterwards. Tests exercise lost initial and enrollment confirmations, a lost final response, a failed local commit after reservation, mismatched acknowledgements, stale snapshots, forks, missing sequences and profile downgrade. The three-file profile remains available. The independent profile assumes trusted channel routing and durable custodian state. An unmatched reservation freezes the drill pending independent reconciliation.

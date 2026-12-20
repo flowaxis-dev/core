@@ -1,4 +1,6 @@
 from contextlib import closing
+from functools import partial
+
 from concurrent.futures import ThreadPoolExecutor
 from base64 import b64encode
 from dataclasses import replace
@@ -13,7 +15,7 @@ import subprocess
 import tempfile
 import unittest
 
-from offline import reconciliation, references as refs, resumption as drill
+from offline import reconciliation, references as refs, resumption as drill, transfer
 from offline.witness import key_id
 from tools.signed_evidence import sign_message
 
@@ -189,7 +191,7 @@ class OperatorTests(unittest.TestCase):
         args["trust"]["revoked"].add(key_id(self.keys["backup"]))
         self.assertRaises(ValueError, reconciliation.reconcile, **args)
 
-    def prepare_drill(self):
+    def prepare_drill(self, courier=None):
         history = self.incident()
         target = "f"*64
         roster = tuple(self.keys[k] for k in self.seats)
@@ -197,7 +199,8 @@ class OperatorTests(unittest.TestCase):
         path = self.path / self._testMethodName
         keeper = self.path / "keeper"
         keeper.mkdir(exist_ok=True)
-        path = drill.provision(path, approvers, anchor=path.with_suffix(".anchor"), custody=keeper/path.name)
+        path = drill.provision(path, approvers, anchor=path.with_suffix(".anchor"), custody=keeper/path.name,
+                               transfer=courier)
         args = (history, target, roster, approvers)
         message = drill.proposal(*args, ledger=path)
         approvals = self.sign(message, self.fresh[-2:], drill.ENROLL)
@@ -349,3 +352,85 @@ class OperatorTests(unittest.TestCase):
             db.execute("INSERT OR REPLACE INTO states VALUES (1, 'unrelated')")
         with self.assertRaisesRegex(ValueError, "diverges"):
             drill.recover(*args, votes, accepts)
+
+    def courier(self):
+        path = self.path / (self._testMethodName + ".independent")
+        return transfer.Transfer(transfer.provision(path), partial(transfer.exchange, path))
+
+    def test_transfer_reconciles_initial_commit(self):
+        courier = self.courier()
+        path = self.path / self._testMethodName
+        keeper = self.path / "keeper"
+        keeper.mkdir(exist_ok=True)
+        ledger = drill.Ledger(path, path.with_suffix(".anchor"), courier.identity, keeper/path.name,
+                              transfer=courier)
+
+        def interrupt(action, *fields):
+            if action == "confirm":
+                raise TimeoutError
+            return courier.exchange(action, *fields)
+
+        with self.assertRaises(TimeoutError):
+            self.prepare_drill(replace(courier, exchange=interrupt))
+        keys = tuple(self.keys[name] for name in self.fresh[-2:])
+        self.assertRaises(ValueError, drill.recover_provision, ledger, keys[::-1])
+        self.assertEqual(drill.recover_provision(ledger, keys), ledger)
+
+    def test_transfer_lost_request_and_lost_response(self):
+        courier = self.courier()
+        args, votes, accepts = self.prepare_drill(courier)
+        ledger = args[0]
+
+        def interrupt(action, identity, seq, previous, tip):
+            if action == "confirm" and seq == 2:
+                raise TimeoutError
+            reply = courier.exchange(action, identity, seq, previous, tip)
+            if action == "confirm" and seq == 3:
+                raise TimeoutError
+            return reply
+
+        faulty = replace(ledger, transfer=replace(courier, exchange=interrupt))
+        self.assertRaises(TimeoutError, drill.enroll, faulty, *args[1:], votes, accepts)
+        with self.assertRaisesRegex(ValueError, "unconfirmed"):
+            drill.enroll(*args, votes, accepts)
+        self.assertRaises(ValueError, drill.recover, replace(ledger, transfer=None), *args[1:], votes, accepts)
+        challenge = drill.recover(*args, votes, accepts)
+        self.assertRaises(ValueError, drill.recover_provision, ledger, args[-1])
+        releases = self.sign(challenge, self.fresh[-2:], drill.RESUME)
+        proofs = self.sign(challenge, self.seats[:2], drill.PROBE)
+        stale = replace(ledger, path=ledger.path.with_suffix(".old"), anchor=ledger.anchor.with_suffix(".prev"),
+                        custody=ledger.custody.with_suffix(".backup"))
+        for name in ("path", "anchor", "custody"):
+            shutil.copyfile(getattr(ledger, name), getattr(stale, name))
+        self.assertRaises(TimeoutError, drill.simulate, faulty, *args[1:], releases, proofs)
+        result = drill.recover(*args, votes, accepts, releases, proofs)
+        self.assertEqual(result, drill.inspect(*args, votes, accepts, releases, proofs,
+                                               expected_result=refs.receipt(result)))
+        self.assertRaises(ValueError, drill.recover, stale, *args[1:], votes, accepts)
+        self.assertRaises(ValueError, drill.simulate, *args, releases, proofs)
+
+    def test_transfer_prepared_without_local_commit_freezes(self):
+        courier = self.courier()
+        args, votes, accepts = self.prepare_drill(courier)
+
+        def wrong_ack(*request):
+            reply = courier.exchange(*request)
+            return reply if request[0] == "check" else reply[:-1]
+
+        faulty = replace(args[0], transfer=replace(courier, exchange=wrong_ack))
+        with self.assertRaisesRegex(ValueError, "acknowledgement"):
+            drill.enroll(faulty, *args[1:], votes, accepts)
+        with self.assertRaisesRegex(ValueError, "divergent"):
+            drill.enroll(*args, votes, accepts)
+
+    def test_transfer_rejects_forks_and_gaps(self):
+        courier = self.courier()
+        first = (courier.identity, 1, None, "a"*96)
+        courier.exchange("prepare", *first)
+        courier.exchange("prepare", *first)
+        self.assertRaises(ValueError, courier.exchange, "prepare", courier.identity, 1, None, "b"*96)
+        self.assertRaises(ValueError, courier.exchange, "confirm", "0"*64, *first[1:])
+        self.assertRaises(ValueError, courier.exchange, "prepare", courier.identity, 2, "a"*96, "b"*96)
+        courier.exchange("confirm", *first)
+        self.assertRaises(ValueError, courier.exchange, "prepare", courier.identity, 2, "c"*96, "b"*96)
+        self.assertRaises(ValueError, courier.exchange, "prepare", courier.identity, 3, "a"*96, "b"*96)
