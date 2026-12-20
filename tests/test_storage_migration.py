@@ -109,12 +109,16 @@ class MigrationTests(unittest.TestCase):
 
     def test_verified_single_authority_upgrades_once(self):
         primary, standby = custody.stores(self.base)
-        self.lose(standby)
-        lock = custody.domain(self.base)/"gate"
+        lock, east, west = custody.gates(self.base)
+        self.lose(standby, east, west, lock)
+        with closing(sqlite3.connect(primary)) as db:
+            db.execute("PRAGMA user_version=0")
+        lock.touch()
         legacy = json.dumps([str(self.base), custody._identity(self.base),
                              custody._identity(lock), custody._identity(primary)])
         with closing(sqlite3.connect(lock)) as db, db:
-            db.execute("UPDATE gate SET binding=?", (legacy,))
+            db.execute("CREATE TABLE gate(binding TEXT NOT NULL)")
+            db.execute("INSERT INTO gate VALUES(?)", (legacy,))
         current = self.resume()
         self.assertNotEqual(self.owner.path, current.path)
         self.assertEqual(current.receipt, self.resume().receipt)

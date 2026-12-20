@@ -30,7 +30,7 @@ def stores(base):
 
 
 def _binding(home, base):
-    return json.dumps([str(home), _identity(domain(home)/"gate"), str(base),
+    return json.dumps([str(home), secrets.token_hex(32), str(base),
                        _identity(base), *map(_identity, stores(base))])
 
 
@@ -38,15 +38,16 @@ def seed(base, snapshot):
     for path in stores(base):
         path.touch(exist_ok=False)
         with closing(sqlite3.connect(path)) as db, db:
+            db.execute("PRAGMA user_version=2")
             db.execute("CREATE TABLE state(id INTEGER PRIMARY KEY, token TEXT, snapshot TEXT, file_id TEXT)")
             db.execute("INSERT INTO state VALUES(1,NULL,?,NULL)", (snapshot,))
 
 
 def initialize(base, snapshot):
     seed(base, snapshot)
-    with closing(sqlite3.connect(domain(base)/"gate")) as db, db:
-        db.execute("CREATE TABLE gate(binding TEXT NOT NULL)")
-        db.execute("INSERT INTO gate VALUES(?)", (_binding(base, base),))
+    binding = _binding(base, base)
+    for path in gates(base):
+        _publish_gate(path, binding)
 
 
 def activate(db, home, active, target):
@@ -57,44 +58,158 @@ def activate(db, home, active, target):
             schema = f"old{index}"
             _attach(db, path, schema)
             db.execute(f"UPDATE {schema}.state SET token='retired' WHERE id=1")
-    db.execute("UPDATE gate SET binding=?", (_binding(home, target),))
+    _update_route(db, _binding(home, target))
+
+
+def gates(home):
+    return (domain(home)/"gate", home.with_name("." + home.name + ".gate-east"),
+            home.with_name("." + home.name + ".gate-west"))
+
+
+def _publish_gate(path, binding):
+    # Only the exclusive holders of the surviving gates can publish a peer.
+    path.parent.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=path.parent) as tmp:
+        fresh = Path(tmp)/"gate"
+        with closing(sqlite3.connect(fresh)) as db, db:
+            db.execute("CREATE TABLE gate(binding TEXT NOT NULL)")
+            db.execute("INSERT INTO gate VALUES(?)", (binding,))
+            db.execute("CREATE TABLE slot(path TEXT, identity TEXT)")
+            db.execute("INSERT INTO slot VALUES(?,?)", (str(path), _identity(fresh)))
+        if path.exists() or path.is_symlink():
+            raise ValueError("conflicting gate")
+        fresh.rename(path)
+
+
+def _update_route(db, binding):
+    for schema in ("main", "peer1", "peer2"):
+        db.execute(f"UPDATE {schema}.gate SET binding=?", (binding,))
+
+
+def _available(home):
+    present = []
+    for path in gates(home):
+        if path.is_symlink() or path.parent.is_symlink():
+            raise ValueError("unsafe gate location")
+        if path.exists():
+            present.append(path)
+        elif any(path.with_name(path.name+s).exists() for s in ("-journal", "-wal", "-shm")):
+            raise ValueError("unresolved gate journal")
+    if not present:
+        raise ValueError("missing independent supervisor storage")
+    return present
+
+
+def _legacy(home, path, saved):
+    if path != gates(home)[0] or saved[0] != str(home):
+        raise ValueError("isolated supervisor copy")
+    if len(saved) == 4:
+        primary, standby = stores(home)
+        _require(primary)
+        _require(home/"supervisor"/"state")
+        if (saved != [str(home), _identity(home), _identity(path), _identity(primary)]
+                or standby.exists() or standby.is_symlink()):
+            raise ValueError("invalid legacy binding")
+        base = home
+    elif len(saved) == 6 and saved[1] == _identity(path):
+        base = Path(saved[2])
+        if saved[3:] != [_identity(base), *map(_identity, stores(base))]:
+            raise ValueError("invalid legacy binding")
+    else:
+        raise ValueError("invalid legacy gate")
+    migration_snapshot(base)
+    for source in stores(base):
+        if source.exists():
+            with closing(sqlite3.connect(_require(source), uri=True)) as record:
+                if record.execute("PRAGMA user_version").fetchone() != (0,):
+                    raise ValueError("retired legacy gate")
+
+
+def _read_gates(db, home, paths, exclusive):
+    records = []
+    legacy = False
+    for index, path in enumerate(paths):
+        schema = f"peer{index}" if index else "main"
+        [(binding,)] = db.execute(f"SELECT binding FROM {schema}.gate").fetchall()
+        saved = json.loads(binding)
+        if saved[0] != str(home):
+            raise ValueError("isolated supervisor copy")
+        if db.execute(f"SELECT 1 FROM {schema}.sqlite_schema WHERE type='table' AND name='slot'").fetchone():
+            if db.execute(f"SELECT * FROM {schema}.slot").fetchall() != [(str(path), _identity(path))]:
+                raise ValueError("isolated supervisor copy")
+        elif exclusive:
+            _legacy(home, path, saved)
+            legacy = True
+        else:
+            raise ValueError("legacy gate requires restart")
+        records.append(binding)
+    if len(set(records)) != 1:
+        raise ValueError("divergent or retired gate")
+    if len(paths) < 2 and not legacy:
+        raise ValueError("missing independent gate quorum")
+    return records[0], legacy
 
 
 @contextmanager
 def gate(home, exclusive):
-    lock = domain(home)/"gate"
-    with closing(sqlite3.connect(_require(lock), uri=True, timeout=30)) as db, db:
-        if db.execute("PRAGMA journal_mode").fetchone() != ("delete",):
-            raise ValueError("unsafe gate")
-        db.execute("BEGIN EXCLUSIVE" if exclusive else "BEGIN")
-        [(binding,)] = db.execute("SELECT binding FROM gate").fetchall()
-        saved = json.loads(binding)
-        if len(saved) == 4 and exclusive:
-            # Only the exact predecessor format can upgrade, with its enrolled
-            # authority and supervisor still present. Never adopt a loose replica.
-            primary, standby = stores(home)
-            _require(primary)
-            _require(home/"supervisor"/"state")
-            if (saved != [str(home), _identity(home), _identity(lock), _identity(primary)]
-                    or standby.exists() or standby.is_symlink()):
-                raise ValueError("invalid legacy binding")
-            yield db, home, True
+    # Stable order keeps a replacement serialized with in-flight readers even
+    # when the first member is missing. Never attach a lower slot out of order.
+    for _ in range(4):
+        paths = _available(home)
+        with closing(sqlite3.connect(_require(paths[0]), uri=True, timeout=30)) as db, db:
+            if db.execute("PRAGMA journal_mode").fetchone() != ("delete",):
+                raise ValueError("unsafe gate")
+            db.execute("PRAGMA synchronous=FULL")
+            for index, path in enumerate(paths[1:], 1):
+                _attach(db, path, f"peer{index}")
+            db.execute("BEGIN EXCLUSIVE" if exclusive else "BEGIN")
+            binding, legacy = _read_gates(db, home, paths, exclusive)
+            if paths != _available(home):
+                continue
+            if len(paths) < 3:
+                if not exclusive:
+                    raise ValueError("missing independent gate")
+                for path in gates(home):
+                    if path not in paths:
+                        _publish_gate(path, binding)
+                continue
+            if legacy:
+                db.execute("CREATE TABLE main.slot(path TEXT, identity TEXT)")
+                db.execute("INSERT INTO main.slot VALUES(?,?)", (str(paths[0]), _identity(paths[0])))
+            saved = json.loads(binding)
+            if len(saved) == 4 and legacy:
+                yield db, home, True
+                return
+            if legacy:
+                # Commit the downgrade barrier with the gate conversion, before
+                # opening the authority databases again for normal takeover.
+                for index, source in enumerate(stores(Path(saved[2]))):
+                    schema = f"upgrade{index}"
+                    _attach(db, source, schema)
+                    db.execute(f"PRAGMA {schema}.user_version=2")
+                saved[1] = secrets.token_hex(32)
+                _update_route(db, json.dumps(saved))
+                continue
+            if len(saved) != 6:
+                raise ValueError("invalid gate binding")
+            base = Path(saved[2])
+            missing = False
+            for path, expected in zip((base, *stores(base)), saved[3:], strict=True):
+                if path.is_symlink() or path.parent.is_symlink():
+                    raise ValueError("unsafe storage location")
+                if not path.exists():
+                    if not exclusive or any(path.with_name(path.name+s).exists()
+                                            for s in ("-journal", "-wal", "-shm")):
+                        raise ValueError("missing independent supervisor storage")
+                    missing = True
+                elif _identity(path) != expected:
+                    raise ValueError("isolated supervisor copy")
+            if exclusive:
+                saved[1] = secrets.token_hex(32)
+                _update_route(db, json.dumps(saved))
+            yield db, base, missing
             return
-        if len(saved) != 6 or saved[:2] != [str(home), _identity(lock)]:
-            raise ValueError("isolated supervisor copy")
-        base = Path(saved[2])
-        missing = False
-        for path, expected in zip((base, *stores(base)), saved[3:], strict=True):
-            if path.is_symlink() or path.parent.is_symlink():
-                raise ValueError("unsafe storage location")
-            if not path.exists():
-                if not exclusive or any(path.with_name(path.name+s).exists()
-                                        for s in ("-journal", "-wal", "-shm")):
-                    raise ValueError("missing independent supervisor storage")
-                missing = True
-            elif _identity(path) != expected:
-                raise ValueError("isolated supervisor copy")
-        yield db, base, missing
+    raise ValueError("unstable gate membership")
 
 
 def migration_snapshot(base):

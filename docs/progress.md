@@ -178,3 +178,7 @@ New fenced enrollments separate the locking authority from the recoverable super
 ## Storage migration and authority continuity
 
 The original logical path follows the active storage generation. The supervisor can migrate proactively or on loss of the active directory or either authority record. The common gate commits the new route and retires surviving sources before reconstruction can write a keeper event. Twelve regression cases cover the previous layout, planned and automatic migration, concurrency, reservation checks, interrupted switches and rejection of old authority records. The exercise assumes a surviving common gate and at least one enrolled authority. Physical device failover is outside this local profile.
+
+## Automatic recovery of a missing gate
+
+Three fixed gate slots protect a common storage route. A restart can replace one missing slot before admitting writers. Route changes and retirement of available source authorities commit together. A verified legacy gate upgrades on restart and the authority format marker prevents reusing that upgrade path. Tests cover single-slot loss, migration, concurrent recovery, replay, conflicting survivors, journal ambiguity and interruption. This remains an offline exercise under a common filesystem locking authority.
