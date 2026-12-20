@@ -129,10 +129,10 @@ class IntentCustodyTests(unittest.TestCase):
             subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
         return tuple(key.with_suffix(".pub").read_text().strip() for key in paths)
 
-    def with_reserves(self):
+    def with_reserves(self, authority=None):
         reserves = self.paths("reserve", 2)
         keys = self.generate(reserves)
-        self.escrow = custody.Escrow(self.keys, self.submit, keys)
+        self.escrow = custody.Escrow(self.keys, self.submit, keys, authority)
         self.stores = list(self.paths("v2journal", 2))
         for store in self.stores:
             custody.provision(store, self.identity, self.escrow.enrollment)
@@ -198,7 +198,7 @@ class IntentCustodyTests(unittest.TestCase):
             if i == stop:
                 raise TimeoutError()
             return result
-        self.owner.escrow = custody.Escrow(self.keys, submit, self.escrow.reserves)
+        self.owner.escrow = custody.Escrow(self.keys, submit, self.escrow.reserves, self.escrow.authority)
         with self.assertRaises(TimeoutError):
             operation()
         self.owner = Registry(self.owner.path, self.identity, self.owner.receipt,
@@ -260,3 +260,103 @@ class IntentCustodyTests(unittest.TestCase):
         restored = Registry.recover_receipt(self.owner.path, self.identity, previous,
                                             proofs=proofs, **args)
         self.assertEqual(restored.receipt, self.owner.receipt)
+
+    def emergency(self):
+        self.authority, = self.paths("authority", 1)
+        public, = self.generate([self.authority])
+        self.standbys = self.with_reserves(public)
+        self.next_keys = self.paths("next", 2)
+        self.next_public = self.generate(self.next_keys)
+
+    def approve(self, keys, private=None):
+        data = custody.authorization(self.identity, self.owner.receipt, "recover-both", keys)
+        return custody.sign_message(data, private or self.authority, custody.AUTH_DOMAIN)
+
+    def accept(self, slot):
+        data = custody.authorization(self.identity, self.owner.receipt,
+                                     "renew-" + str(slot), (self.next_public[slot],))
+        return custody.sign_message(data, self.next_keys[slot], custody.AUTH_DOMAIN)
+
+    def stage_pair(self, keys, name):
+        exports = self.journals()
+        for i, path in enumerate(self.paths(name, 2)):
+            self.escrow.restore_keeper(path, i, self.identity, self.owner.receipt, exports)
+            self.stores[i], self.private[i] = path, keys[i]
+
+    def test_two_recoveries_across_renewal_and_rebuild(self):
+        self.emergency()
+        self.stage_pair(self.standbys, "first")
+        proof = self.approve(self.escrow.reserves)
+        self.owner.recover_keepers(proof, self.journals())
+        with self.assertRaisesRegex(ValueError, "inactive"):
+            self.owner.checkpoint()
+        for slot in (0, 1):
+            self.owner.renew_reserve(slot, self.next_public[slot], self.accept(slot), self.journals())
+        with self.assertRaisesRegex(ValueError, "inactive"):
+            self.owner.checkpoint()
+        self.owner.recover(secrets.token_bytes(32))
+        self.stage_pair(self.next_keys, "second")
+        with self.assertRaises(ValueError):
+            self.owner.recover_keepers(proof, self.journals())
+        self.owner.recover_keepers(self.approve(self.next_public), self.journals())
+        path, *pair = self.paths("final")
+        restored = Registry.rebuild_set(path, self.identity, self.owner.receipt, mirrors=pair,
+                                        escrow=self.escrow, journals=self.journals())
+        with self.assertRaisesRegex(ValueError, "inactive"):
+            restored.checkpoint()
+        restored.recover(secrets.token_bytes(32))
+        self.assertEqual(restored.checkpoint(), self.pin)
+
+    def test_reject_foreign_or_stale_emergency_approval_before_deposit(self):
+        self.emergency()
+        stale = self.approve(self.escrow.reserves)
+        self.owner.revoke()
+        before = self.journals()
+        for bad in (stale, self.approve(self.escrow.reserves[::-1]),
+                    self.approve(self.escrow.reserves, self.private[0]), b"invalid"):
+            with self.assertRaises(ValueError):
+                self.owner.recover_keepers(bad, before)
+        self.assertEqual(self.journals(), before)
+
+    def test_renew_only_spent_slot_with_fresh_bound_key(self):
+        self.emergency()
+        stale = self.accept(0)
+        with self.assertRaises(ValueError):
+            self.owner.renew_reserve(0, self.next_public[0], stale, self.journals())
+        self.seed(0, self.standbys[0])
+        self.owner.activate_keeper(0, self.journals())
+        before = self.journals()
+        for public in (*self.keys, *self.escrow.reserves, self.escrow.authority):
+            with self.assertRaisesRegex(ValueError, "fresh reserve"):
+                self.owner.renew_reserve(0, public, stale, before)
+        with self.assertRaises(ValueError):
+            self.owner.recover_keepers(self.approve(self.escrow.reserves), before)
+        with self.assertRaises(ValueError):
+            self.owner.renew_reserve(0, self.next_public[0], stale, before)
+        self.assertEqual(self.journals(), before)
+        self.owner.renew_reserve(0, self.next_public[0], self.accept(0), before)
+        self.stage_pair((self.next_keys[0], self.private[1]), "single")
+        self.owner.activate_keeper(0, self.journals())
+        self.assertEqual(self.owner.checkpoint(), self.pin)
+
+    def test_partial_dual_activation_and_renewal(self):
+        self.emergency()
+        self.stage_pair(self.standbys, "first")
+        proof = self.approve(self.escrow.reserves)
+        intent = self.interrupt(lambda: self.owner.recover_keepers(proof, self.journals()), 0)
+        self.owner.reconcile_deposits(self.journals(), intent)
+        acceptance = self.accept(1)
+        intent = self.interrupt(lambda: self.owner.renew_reserve(
+            1, self.next_public[1], acceptance, self.journals()), 0)
+        self.owner.reconcile_deposits(self.journals(), intent)
+        with self.assertRaisesRegex(ValueError, "inactive"):
+            self.owner.checkpoint()
+
+    def test_no_implicit_emergency_authority(self):
+        self.with_reserves()
+        with self.assertRaises(ValueError):
+            custody.Escrow(self.keys, self.submit, self.escrow.reserves, self.keys[0]).enrollment
+        with self.assertRaises(ValueError):
+            self.owner.recover_keepers(b"approval", self.journals())
+        with self.assertRaises(ValueError):
+            self.owner.renew_reserve(1, self.keys[1], b"accept", self.journals())

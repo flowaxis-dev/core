@@ -28,8 +28,21 @@ _REPLACEMENTS = ("replace-east", "replace-west", "rebuild-set")
 _ACTIVATIONS = ("activate-keeper-0", "activate-keeper-1")
 
 
+_RENEWALS = ("renew-keeper-0/", "renew-keeper-1/")
+_DUAL = "recover-keepers/"
+
+
+def _keeper_event(event):
+    return event in _ACTIVATIONS or event.startswith(_RENEWALS + (_DUAL,))
+
+
 def _revoked(rows):
-    return next(row[1] for row in reversed(rows) if row[1] not in _REPLACEMENTS + _ACTIVATIONS) == "revoke"
+    for _, event, _, _ in reversed(rows):
+        if event.startswith(_DUAL):
+            return True
+        if event not in _REPLACEMENTS and not _keeper_event(event):
+            return event == "revoke"
+    raise ValueError("missing enrollment")
 
 
 def _intent(identity, previous, row):
@@ -52,6 +65,8 @@ def _validate_successor(rows):
     channel._hex(pin, 96)
     if event in ("rotate", "recover"):
         valid = pin == previous and all(row[2] != fingerprint for row in rows[:-1])
+    elif _keeper_event(event) and rows[0][1].startswith("escrow-v3/"):
+        valid = pin == previous and fingerprint == key
     elif event in _ACTIVATIONS:
         valid = (rows[0][1].startswith("escrow-v2/") and pin == previous and fingerprint == key
                  and all(row[1] != event for row in rows[:-1]))
@@ -60,7 +75,7 @@ def _validate_successor(rows):
     else:
         valid = (event in ("prepare", "confirm") and fingerprint == key
                  and all(row[3] != pin for row in rows[:-1]))
-    if event not in _REPLACEMENTS + _ACTIVATIONS and _revoked(rows[:-1]) != (event == "recover"):
+    if event not in _REPLACEMENTS and not _keeper_event(event) and _revoked(rows[:-1]) != (event == "recover"):
         valid = False
     if not valid or seq != len(rows):
         raise ValueError("invalid operator transition")
@@ -312,13 +327,27 @@ class Registry:
         _fingerprint(current)
         self._change("rotate", current, successor)
 
-    def activate_keeper(self, slot, journals):
-        """Fence the outgoing writer and route its slot to the seeded standby first."""
-        if type(slot) is not int or slot not in (0, 1) or self.escrow is None:
-            raise ValueError("expected keeper slot")
+    def _keeper_change(self, event, journals):
+        if self.escrow is None:
+            raise ValueError("signed intent required")
         with self._history(write=True) as rows:
             self.escrow.reconstruct(self.identity, self.receipt, journals)
-            rows.append((len(rows)+1, _ACTIVATIONS[slot], *rows[-1][2:]))
+            rows.append((len(rows)+1, event, *rows[-1][2:]))
+            self.escrow.signers(self.identity, rows)
+
+    def activate_keeper(self, slot, journals):
+        """Fence the outgoing writer and route its slot to the seeded standby first."""
+        if type(slot) is not int or slot not in (0, 1):
+            raise ValueError("expected keeper slot")
+        self._keeper_change(_ACTIVATIONS[slot], journals)
+
+    def renew_reserve(self, slot, public, acceptance, journals):
+        from offline.intent_custody import renewal_event
+        self._keeper_change(renewal_event(slot, public, acceptance), journals)
+
+    def recover_keepers(self, approval, journals):
+        from base64 import b64encode
+        self._keeper_change(_DUAL + b64encode(approval).decode(), journals)
 
     def reconcile_deposits(self, journals, intent):
         """Resume only a locally authorized change on a still-committed prefix."""

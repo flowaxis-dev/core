@@ -338,7 +338,7 @@ An intent can survive a failed local commit. Never promote a proposed receipt fr
 
 ## Keeper loss and standby activation
 
-For a new policy use Escrow(keys, submit, reserves=(first, second)). Pin all four distinct public keys in order outside registry and journal backups. Keep the standby signers offline until needed. The enrollment binds one standby per slot. Never retrofit reserves onto an existing enrollment.
+For escrow-v2 use Escrow(keys, submit, reserves=(first, second)). Pin all four distinct public keys in order outside registry and journal backups. Keep the standby signers offline until needed. The enrollment binds one standby per slot. Never retrofit reserves onto an existing enrollment.
 
 For a lost journal, fence its writer and obtain both complete signed exports at the independently retained current receipt. The missing side needs a previously protected export. Call escrow.restore_keeper(fresh_path, slot, identity, receipt, journals) in the keeper domain. It imports the exact signatures into a new file. Compare the export after import. With the original protected key still available, resume the same slot. Stop if the evidence is missing, ahead or stale.
 
@@ -351,3 +351,24 @@ Before starting a recoverable change set owner.retain_intent to a trusted durabl
 After a restart, reopen the operator and both mirrors under the independently retained committed receipt. If all three still match that prefix, fetch both current exports and call owner.reconcile_deposits(journals, retained_digest). At least one export must include exactly one extra signed event. Every extra event must match the saved intent. The operator retries that same transition with both keepers and commits only after both signatures verify. Use an idempotent callback or leave it unset for this retry. Retain the new receipt before resuming.
 
 This covers rotation, revocation, key recovery and standby activation. If the operator already committed, use receipt recovery. For prepare or confirm repeat the authenticated custodian exchange with the original request. For file replacement or reconstruction follow the original fenced recovery procedure. Stop on missing intent, gaps, divergent deposits or unknown commit status.
+
+## Renewing standbys and recovering both keepers (escrow-v3)
+
+Enroll with Escrow(keys, submit, reserves=(first, second), authority=public). Pin all five distinct Ed25519 public keys and the operator identity in independent custody. Keep the original configuration for verification across restarts. Reconstruct current roles from the two signed journals and the independently retained latest committed receipt. Keep current exports available outside the keeper failure domains. Older profiles have no emergency authority.
+
+All approvals use offline.intent_custody.authorization and AUTH_DOMAIN. The signer must check the scope, latest receipt, intended role and keys independently before signing. Retain the exact approval bytes for retries. No private key is required by the registry.
+
+### Replenish a consumed slot
+
+1. Select slot 0 or 1 after activation. Generate a fresh Ed25519 key outside the operator. The registry rejects an occupied slot, the authority key and every previously enrolled or renewed keeper key.
+2. The prospective standby signs authorization(identity, receipt, "renew-0", (public,)) for slot 0 or the equivalent "renew-1" for slot 1.
+3. Call owner.renew_reserve(slot, public, acceptance, journals). Both currently active keepers deposit the renewal. The standby stays offline until activation. Export both updated histories and retain the new receipt independently before the next change. Repeat separately for the other spent slot with the updated receipt.
+
+### Recover after simultaneous loss
+
+1. Suspend traffic and fence both previous workers. Obtain complete signed exports for both slots at the independently held current receipt. Stop on a missing export, an uncertain commit, a missing authority or a spent standby. Do not nominate new keys during the incident.
+2. Restore each archived journal to a fresh location with escrow.restore_keeper. Route submissions to the two previously committed standbys in slot order. Independently verify the incident and have the enrolled authority sign authorization(identity, receipt, "recover-both", (standby0, standby1)).
+3. Call owner.recover_keepers(approval, journals). Both standbys must sign the same activation. The approval and both signatures remain verifiable in the exports. Activation consumes both reserves and revokes the channel even if it was active. Preserve the committed receipt and exports. Replenish both slots before another incident.
+4. Keep old endpoints fenced. Use explicit owner.recover with a fresh channel key and retain the resulting receipt before rebinding. An interrupted renewal or joint activation may use reconcile_deposits only under the same independent intent and prefix conditions as other local changes. A lost acknowledgement after commit requires receipt recovery.
+
+The authority authorizes a specific transition. It cannot recreate lost histories. External controls must protect receipt freshness, independent signing policy and the retirement of old workers.

@@ -1,4 +1,5 @@
 """Offline operator intent deposits. Each keeper owns its key and SQLite file."""
+from base64 import b64decode, b64encode
 from contextlib import closing
 from dataclasses import dataclass
 import json
@@ -11,6 +12,21 @@ from offline.witness import append_only, key_id
 from tools.signed_evidence import sign_message
 
 DOMAIN = "flowaxis-operator-intent-custody-v1"
+
+
+AUTH_DOMAIN = "flowaxis-keeper-authorization-v1"
+
+
+def authorization(identity, receipt, action, keys):
+    """Independent signers must verify the receipt and ordered public keys first."""
+    return json.dumps([identity, receipt, action, list(map(key_id, keys))], separators=(",", ":")).encode()
+
+
+def renewal_event(slot, public, acceptance):
+    if type(slot) is not int or slot not in (0, 1):
+        raise ValueError("expected keeper slot")
+    key_id(public)
+    return registry._RENEWALS[slot] + public.split()[1] + ":" + b64encode(acceptance).decode()
 
 
 def _statement(identity, rows):
@@ -87,6 +103,7 @@ class Escrow:
     keys: tuple
     submit: Callable
     reserves: tuple = ()
+    authority: str | None = None
 
     @property
     def enrollment(self):
@@ -97,19 +114,69 @@ class Escrow:
             ids += tuple(map(key_id, self.reserves))
             if len(ids) != 4 or len(set(ids)) != 4:
                 raise ValueError("two distinct unused reserves required")
+            if self.authority is not None:
+                approver = key_id(self.authority)
+                if approver in ids:
+                    raise ValueError("independent recovery authority required")
+                return "escrow-v3/" + "/".join((*ids, approver))
             return "escrow-v2/" + "/".join(ids)
+        if self.authority is not None:
+            raise ValueError("two reserves required")
         return "escrow-v1/" + "/".join(ids)
 
     def active(self, rows):
         if rows[0][1] != self.enrollment:
             raise ValueError("wrong intent keepers")
-        events = {row[1] for row in rows}
-        return tuple(self.reserves[i] if event in events else self.keys[i]
-                     for i, event in enumerate(registry._ACTIVATIONS))
+        active = list(self.keys)
+        reserves = list(self.reserves)
+        used = set(self.enrollment.split("/")[1:])
+        for _, event, _, _ in rows[1:]:
+            if not registry._keeper_event(event):
+                continue
+            if not reserves or (event not in registry._ACTIVATIONS and self.authority is None):
+                raise ValueError("unsupported keeper change")
+            if event.startswith(registry._RENEWALS):
+                slot = int(event.startswith(registry._RENEWALS[1]))
+                blob, _ = event.split("/", 1)[1].split(":", 1)
+                public = "ssh-ed25519 " + blob
+                fingerprint = key_id(public)
+                if blob != public.split()[1]:
+                    raise ValueError("noncanonical standby")
+                if reserves[slot] is not None or fingerprint in used:
+                    raise ValueError("spent slot and fresh reserve required")
+                used.add(fingerprint)
+                reserves[slot] = public
+                continue
+            slots = (0, 1) if event.startswith(registry._DUAL) else (registry._ACTIVATIONS.index(event),)
+            for slot in slots:
+                if reserves[slot] is None:
+                    raise ValueError("missing standby")
+                active[slot], reserves[slot] = reserves[slot], None
+        return tuple(active)
+
+    def signers(self, identity, rows):
+        # The preceding rows are pinned by the receipt or verified one by one during replay.
+        keys = self.active(rows)
+        event = rows[-1][1]
+        if event.startswith(registry._DUAL):
+            public = self.authority
+            action, targets = "recover-both", keys
+            encoded = event[len(registry._DUAL):]
+        elif event.startswith(registry._RENEWALS):
+            slot = int(event.startswith(registry._RENEWALS[1]))
+            blob, encoded = event.split("/", 1)[1].split(":", 1)
+            public = "ssh-ed25519 " + blob
+            action, targets = "renew-" + str(slot), (public,)
+        else:
+            return keys
+        receipt = registry._receipt(identity, rows[:-1])
+        verify_armor(authorization(identity, receipt, action, targets),
+                     b64decode(encoded, validate=True), public, AUTH_DOMAIN)
+        return keys
 
     def verify(self, identity, rows, proofs):
         expected = _statement(identity, rows)
-        for key, (data, signature) in zip(self.active(rows), proofs, strict=True):
+        for key, (data, signature) in zip(self.signers(identity, rows), proofs, strict=True):
             if data != expected:
                 raise ValueError("wrong retained intent")
             verify_armor(data, signature, key, DOMAIN)
@@ -155,11 +222,11 @@ class Escrow:
             proposed = rows.copy()
             _extend(identity, proposed, data)
             row = proposed[-1]
-            if row[1] not in ("rotate", "revoke", "recover") + registry._ACTIVATIONS:
+            if row[1] not in ("rotate", "revoke", "recover") and not registry._keeper_event(row[1]):
                 raise ValueError("retry the original external operation")
             if registry._intent(identity, receipt, row) != intent:
                 raise ValueError("unexpected pending intent")
-            verify_armor(data, signature, self.active(proposed)[i], DOMAIN)
+            verify_armor(data, signature, self.signers(identity, proposed)[i], DOMAIN)
             successor = row
         if successor is None:
             raise ValueError("no pending deposit")
