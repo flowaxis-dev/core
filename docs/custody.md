@@ -319,3 +319,19 @@ Before the protected transition set registry.retain_intent to a trusted callback
 If the primary and its latest receipt are unavailable, fence the previous owner and call Registry.restore_after_loss(fresh_path, identity, previous, mirrors=pair, intent=retained_digest). Both role-bound mirrors must match, contain exactly one valid successor to the trusted predecessor and agree with the independent intent. The intent alone never authorizes a write. A retained intent without a committed successor, a missing mirror, a gap or an unknown intent blocks restoration. The Core rebuilds the primary from the verified history and checks it against both mirrors. Retain the recovered receipt separately before resuming.
 
 The intent is an unsigned digest. Its provenance depends on independent retention. If the intent and all surviving references can be replaced together, this procedure cannot establish freshness.
+
+## Signed intent custody for new mirrored registries
+
+Pin two distinct ordered Ed25519 public keys and the operator identity independently of all backups. Use offline.intent_custody.Escrow(keys, submit). Each keeper provisions its own empty journal with provision(path, identity, escrow.enrollment). Route submit(index, data) over a trusted private interface to the corresponding keeper. Only that keeper calls deposit(path, private_key, data). Give the operator the signature and read-only evidence exports. Keep key material out of the registry and the custodian. The interface assumes an authorized writer. It does not authenticate a remote caller.
+
+Pass escrow=escrow to Registry.provision with both mirrors and bind it again on reopen and recovery. The first event commits the ordered key identifiers. Every append requires two verified deposits covering the identity, predecessor, exact transition, intent digest and proposed receipt. A keeper accepts an exact retry of its latest deposit. A competing successor fails. Retain the actual receipt separately after each successful commit, before enabling traffic. Legacy unsigned enrollments cannot be upgraded by attaching a callback.
+
+For a lost acknowledgement supply the ordered pair of (data, signature) records as proofs to recover_receipt. For joint primary and receipt loss supply it as intent to restore_after_loss. Both procedures still require the immediate predecessor and the surviving committed histories described above.
+
+### Losing multiple registry files
+
+1. Fence the entire old set and its workers, including any surviving slot. Preserve files for inspection. Obtain the latest trusted committed receipt outside the journals and registry.
+2. Obtain two complete, ordered exports via read(path) from the keepers. Call Registry.rebuild_set(fresh, identity, receipt, mirrors=(fresh_east, fresh_west), escrow=escrow, journals=(first, second)). Each file needs its own directory. The verifier checks every transition and both signatures against the pinned keys. Missing, divergent or extra records block recovery.
+3. The operator deposits a rebuild-set intent and copies history plus activation in one SQLite transaction. Retain the new receipt, rebind both endpoints and keep retired paths fenced. Revocation, used keys and the last custodian checkpoint survive. Recovery of the custodian itself is separate.
+
+An intent can survive a failed local commit. Never promote a proposed receipt from a journal to a trusted commit. If the original operation can be retried safely, retry exactly that operation and preserve failed targets. Stop on ambiguous commit status, lost trust pins, missing evidence or an unavailable keeper. Coordinated rollback of all trust inputs, process isolation and physical fencing require independent operational controls.

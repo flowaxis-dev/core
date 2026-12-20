@@ -22,7 +22,7 @@ def _receipt(identity, rows):
     return sha384(data.encode()).hexdigest()
 
 
-_REPLACEMENTS = ("replace-east", "replace-west")
+_REPLACEMENTS = ("replace-east", "replace-west", "rebuild-set")
 
 
 def _revoked(rows):
@@ -138,11 +138,24 @@ class Registry:
     receipt: str
     mirrors: tuple = ()
     retain_intent: Callable | None = None
+    escrow: object = None
+
+    def _policy(self, rows):
+        if rows[0][1] == "enroll" and self.escrow is None:
+            return
+        from offline.intent_custody import Escrow
+        if not isinstance(self.escrow, Escrow) or rows[0][1] != self.escrow.enrollment:
+            raise ValueError("pinned intent keepers required")
 
     @classmethod
-    def provision(cls, path, identity, key, checkpoint, *, mirrors=()):
+    def provision(cls, path, identity, key, checkpoint, *, mirrors=(), escrow=None):
         channel._hex(identity, 64)
-        row = (1, "enroll", _fingerprint(key), channel._hex(checkpoint, 96))
+        if escrow is not None and not mirrors:
+            raise ValueError("escrow requires both mirrors")
+        event = "enroll" if escrow is None else escrow.enrollment
+        row = (1, event, _fingerprint(key), channel._hex(checkpoint, 96))
+        owner = cls(path, identity, _receipt(identity, [row]), tuple(mirrors), escrow=escrow)
+        owner._policy([row])
         paths = _paths(path, mirrors)
         slots = _SLOTS if mirrors else (None,)
         if any(p.exists() for p in paths):
@@ -150,43 +163,76 @@ class Registry:
         for target, slot in zip(paths, slots, strict=True):
             _initialize(target, identity, slot)
         with _open(paths, identity, slots, write=True) as (db, schemas, rows):
+            if escrow is not None:
+                escrow.retain(identity, [row])
             _append(db, schemas, row)
-        return cls(path, identity, _receipt(identity, [row]), tuple(mirrors))
+        return owner
 
     @classmethod
-    def recover_receipt(cls, path, identity, previous, *, mirrors):
+    def rebuild_set(cls, path, identity, receipt, *, mirrors, escrow, journals):
+        """Fence all old paths. Replay two complete signed journals into three fresh files."""
+        if not mirrors:
+            raise ValueError("both replacement mirrors required")
+        paths = _paths(path, mirrors)
+        from offline.intent_custody import Escrow
+        if not isinstance(escrow, Escrow):
+            raise ValueError("pinned intent keepers required")
+        rows = escrow.reconstruct(identity, receipt, journals)
+        if any(p.exists() for p in paths):
+            raise FileExistsError("fresh registry paths required")
+        for target, slot in zip(paths, _SLOTS, strict=True):
+            _initialize(target, identity, slot)
+        with _open(paths, identity, _SLOTS, write=True) as (db, schemas, _):
+            rows.append((len(rows)+1, "rebuild-set", *rows[-1][2:]))
+            _validate_successor(rows)
+            escrow.retain(identity, rows)
+            for row in rows:
+                _append(db, schemas, row)
+        return cls(path, identity, _receipt(identity, rows), tuple(mirrors), escrow=escrow)
+
+    @classmethod
+    def recover_receipt(cls, path, identity, previous, *, mirrors, escrow=None, proofs=None):
         """Read-only reconciliation of one lost acknowledgement, never a new enrollment."""
         if not mirrors:
             raise ValueError("both registry mirrors required")
         with _open(_paths(path, mirrors), identity, _SLOTS) as (_, _, rows):
             current = _successor_receipt(identity, previous, rows)
-        return cls(path, identity, current, tuple(mirrors))
+            owner = cls(path, identity, current, tuple(mirrors), escrow=escrow)
+            owner._policy(rows)
+            if escrow is not None:
+                escrow.verify(identity, rows, proofs or ())
+        return owner
 
     @classmethod
-    def restore(cls, path, identity, receipt, *, mirrors):
+    def restore(cls, path, identity, receipt, *, mirrors, escrow=None):
         """Rebuild only the operator file from agreeing mirrors and a trusted current receipt."""
-        return cls._restore(path, identity, receipt, mirrors, None)
+        return cls._restore(path, identity, receipt, mirrors, None, escrow)
 
     @classmethod
-    def restore_after_loss(cls, path, identity, previous, *, mirrors, intent):
+    def restore_after_loss(cls, path, identity, previous, *, mirrors, intent, escrow=None):
         """Both the primary and latest receipt are unavailable. Never infer the intent."""
-        return cls._restore(path, identity, previous, mirrors, channel._hex(intent, 96))
+        return cls._restore(path, identity, previous, mirrors, intent, escrow, lost=True)
 
     @classmethod
-    def _restore(cls, path, identity, receipt, mirrors, intent):
+    def _restore(cls, path, identity, receipt, mirrors, intent, escrow, lost=False):
         if not mirrors:
             raise ValueError("both registry mirrors required")
         _paths(path, mirrors)
         with _open(mirrors, identity, _SLOTS[1:]) as (_, _, rows):
-            if intent is not None:
+            if not rows:
+                raise ValueError("empty registry")
+            cls(path, identity, receipt, tuple(mirrors), escrow=escrow)._policy(rows)
+            if lost:
                 current = _successor_receipt(identity, receipt, rows)
-                if _intent(identity, receipt, rows[-1]) != intent:
+                if escrow is not None:
+                    escrow.verify(identity, rows, intent or ())
+                elif _intent(identity, receipt, rows[-1]) != intent:
                     raise ValueError("wrong independent operator intent")
                 receipt = current
-            elif not rows or _receipt(identity, rows) != receipt:
+            elif _receipt(identity, rows) != receipt:
                 raise ValueError("stale or foreign registry mirrors")
             _copy_history(path, identity, "operator", rows)
-        restored = cls(path, identity, receipt, tuple(mirrors))
+        restored = cls(path, identity, receipt, tuple(mirrors), escrow=escrow)
         with restored._history():
             return restored
 
@@ -205,7 +251,7 @@ class Registry:
             if not rows or _receipt(self.identity, rows) != self.receipt:
                 raise ValueError("stale replacement sources")
         _initialize(fresh_path, self.identity, slot)
-        replacement = Registry(self.path, self.identity, self.receipt, tuple(targets), self.retain_intent)
+        replacement = Registry(self.path, self.identity, self.receipt, tuple(targets), self.retain_intent, self.escrow)
         with replacement._history(write=True, replacing=slot) as rows:
             rows.append((len(rows)+1, "replace-"+slot, *rows[-1][2:]))
         return replacement
@@ -217,11 +263,15 @@ class Registry:
         with _open(paths, self.identity, slots, write, replacing=replacing) as (db, schemas, rows):
             if not rows or self.receipt != _receipt(self.identity, rows):
                 raise ValueError("stale or foreign channel registry")
+            if write:
+                self._policy(rows)
             count = len(rows)
             yield rows
             if write and len(rows) > count:
                 _validate_successor(rows)
-                if self.retain_intent is not None:
+                if self.escrow is not None:
+                    self.escrow.retain(self.identity, rows)
+                elif self.retain_intent is not None:
                     self.retain_intent(_intent(self.identity, self.receipt, rows[-1]))
                 _append(db, schemas, rows[-1])
         if write:
