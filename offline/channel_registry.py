@@ -166,6 +166,7 @@ class Registry:
     mirrors: tuple = ()
     retain_intent: Callable | None = None
     escrow: object = None
+    export_trust: object = None
 
     def _policy(self, rows):
         if rows[0][1] == "enroll" and self.escrow is None:
@@ -196,7 +197,7 @@ class Registry:
         return owner
 
     @classmethod
-    def rebuild_set(cls, path, identity, receipt, *, mirrors, escrow, journals):
+    def rebuild_set(cls, path, identity, receipt, *, mirrors, escrow, journals, export_trust=None):
         """Fence all old paths. Replay two complete signed journals into three fresh files."""
         if not mirrors:
             raise ValueError("both replacement mirrors required")
@@ -205,6 +206,7 @@ class Registry:
         if not isinstance(escrow, Escrow):
             raise ValueError("pinned intent keepers required")
         rows = escrow.reconstruct(identity, receipt, journals)
+        owner = cls(path, identity, receipt, tuple(mirrors), escrow=escrow, export_trust=export_trust)
         if any(p.exists() for p in paths):
             raise FileExistsError("fresh registry paths required")
         for target, slot in zip(paths, _SLOTS, strict=True):
@@ -212,10 +214,13 @@ class Registry:
         with _open(paths, identity, _SLOTS, write=True) as (db, schemas, _):
             rows.append((len(rows)+1, "rebuild-set", *rows[-1][2:]))
             _validate_successor(rows)
+            if export_trust is not None:
+                export_trust.reserve(owner, _intent(identity, receipt, rows[-1]))
             escrow.retain(identity, rows)
             for row in rows:
                 _append(db, schemas, row)
-        return cls(path, identity, _receipt(identity, rows), tuple(mirrors), escrow=escrow)
+        owner.receipt = _receipt(identity, rows)
+        return owner
 
     @classmethod
     def recover_receipt(cls, path, identity, previous, *, mirrors, escrow=None, proofs=None):
@@ -278,7 +283,8 @@ class Registry:
             if not rows or _receipt(self.identity, rows) != self.receipt:
                 raise ValueError("stale replacement sources")
         _initialize(fresh_path, self.identity, slot)
-        replacement = Registry(self.path, self.identity, self.receipt, tuple(targets), self.retain_intent, self.escrow)
+        replacement = Registry(self.path, self.identity, self.receipt, tuple(targets), self.retain_intent,
+                               self.escrow, self.export_trust)
         with replacement._history(write=True, replacing=slot) as rows:
             rows.append((len(rows)+1, "replace-"+slot, *rows[-1][2:]))
         return replacement
@@ -296,8 +302,11 @@ class Registry:
             yield rows
             if write and len(rows) > count:
                 _validate_successor(rows)
+                intent = _intent(self.identity, self.receipt, rows[-1])
+                if self.export_trust is not None:
+                    self.export_trust.reserve(self, intent)
                 if self.retain_intent is not None:
-                    self.retain_intent(_intent(self.identity, self.receipt, rows[-1]))
+                    self.retain_intent(intent)
                 if self.escrow is not None:
                     self.escrow.retain(self.identity, rows)
                 _append(db, schemas, rows[-1])

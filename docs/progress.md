@@ -148,3 +148,7 @@ A detached archive preserves the exact signed pair without private keys. Recover
 ## Joint authority and keeper loss with redundant archives
 
 A separate opt-in authorization binds the existing authority, nominee and ordered standby pair. Any change of roles cancels it. Joint recovery consumes the nominee and both reserves in one operator transaction, requires all three incoming signatures and suspends the channel. A single matching archive can recover both original signed journals under external pins. Tests cover interruption, invalidation, stale approvals, stale majorities, corrupt and missing files, readback and total loss. Independent failure domains and external pin recovery remain separate operational requirements.
+
+## Recovering export references and rejecting coordinated rollback
+
+A supervisor can enroll two fixed live reference stores at a trusted commit. They retain the original public policy, identity and successive committed receipts and archive digests. Both reserve the exact next intent before keeper deposits. Recovery waits for confirmation of the registry commit and all configured replicas. Tests cover stale working pins and replicas, a restored reference store, an external generation floor, interrupted deposits, failed reservation writes, mirror replacement and a full registry rebuild. This local SQLite exercise assumes trusted storage and path control. If both live stores are restored together, detection needs a separately protected current generation floor. Recovery after loss of a live store remains open.
