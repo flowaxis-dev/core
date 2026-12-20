@@ -92,3 +92,7 @@ Two separate keepers can replay witnessed history and sign identical deposits. R
 ## Controlled re-enrollment exercise
 
 A local simulator checks the full reconciled incident, explicit two-person enrollment, six participant acceptances and a separate release challenge. Operator and witness prove control of the new keys for a synthetic check. SQLite serializes competing attempts in the same ledger. Read-only inspection verifies the signed transcript and externally retained receipt. The original scope stays frozen.
+
+## Guarded drill recovery
+
+Enrollment signatures and release challenges bind the supervisor-issued ledger identity. A second database retains logical state digests. Checks cover stale copies, mismatched identities, schema changes, missing files, interruption before commit, lost acknowledgements and concurrent consumption. Recovery reuses the durable challenge or verifies the completed receipt. Coordinated restoration of both stores is outside the local model.

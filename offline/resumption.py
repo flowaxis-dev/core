@@ -1,7 +1,8 @@
 """Local CI recovery drill only. No credentials or live issuance interfaces."""
-from contextlib import closing
-from dataclasses import asdict
+from contextlib import closing, contextmanager
+from dataclasses import asdict, dataclass
 import json
+from pathlib import Path
 import re
 import secrets
 import sqlite3
@@ -23,7 +24,7 @@ def _encode(*fields):
     return json.dumps(fields, sort_keys=True, separators=(",", ":")).encode("ascii")
 
 
-def proposal(incident, target, roster, approvers):
+def proposal(incident, target, roster, approvers, *, ledger=None):
     """Recheck the complete incident, never a caller-supplied summary."""
     frozen = reconcile(**incident)
     if not re.fullmatch("[0-9a-f]{64}", target) or target == frozen.identity:
@@ -40,16 +41,83 @@ def proposal(incident, target, roster, approvers):
     keys = set(roles.values()) | set(reviewers)
     if len(reviewers) != 2 or len(keys) != len(ROSTER) + 2 or keys & excluded:
         raise ValueError("fresh independent drill keys required")
-    return _encode(ENROLL, asdict(frozen), target, roles, reviewers)
+    fields = (ENROLL, asdict(frozen), target, roles, reviewers)
+    if ledger is None:
+        return _encode(*fields)  # Historical verification only.
+    if not isinstance(ledger, Ledger) or not re.fullmatch("[a-f0-9]{64}", ledger.identity):
+        raise ValueError("supervisor anchor required")
+    return _encode(*fields, ledger.identity)
 
 
-def provision(path, approvers):
-    """Create once in the supervisor's private workspace."""
+@dataclass(frozen=True)
+class Ledger:
+    path: Path
+    anchor: Path
+    identity: str
+
+
+def _state(db):
+    # Commit every logical row, including challenges and consumed receipts.
+    queries = ("SELECT type,name,sql FROM main.sqlite_schema ORDER BY type,name",
+               "SELECT identity FROM main.enrollment_scope",
+               "SELECT id,hex(pins) FROM main.authority ORDER BY id",
+               "SELECT source,target,digest,hex(challenge) FROM main.enrollments ORDER BY source",
+               "SELECT digest,hex(result) FROM main.probes ORDER BY digest")
+    return receipt(_encode(*(db.execute(q).fetchall() for q in queries)))
+
+
+def _checkpoint(db):
+    db.execute("INSERT INTO supervisor.states(digest) VALUES (?)", (_state(db),))
+
+
+def _uri(path, mode):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("missing drill database")
+    return path.resolve().as_uri() + "?mode=" + mode
+
+
+@contextmanager
+def _transaction(ledger, *, create=False, write=False, recover=False):
+    if not isinstance(ledger, Ledger):
+        raise ValueError("supervisor anchor required")
+    mode = "rw" if write or recover else "ro"
+    with closing(sqlite3.connect(_uri(ledger.path, mode), uri=True)) as db, db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("ATTACH DATABASE ? AS supervisor", (_uri(ledger.anchor, mode),))
+        for schema in ("main", "supervisor"):
+            if db.execute(f"PRAGMA {schema}.journal_mode").fetchone() != ("delete",):
+                raise ValueError("rollback journals required")
+            if write:
+                db.execute(f"PRAGMA {schema}.synchronous=FULL")
+        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        if not create:
+            if db.execute("SELECT identity FROM main.enrollment_scope").fetchall() != [(ledger.identity,)]:
+                raise ValueError("foreign drill ledger")
+            tip = db.execute("SELECT digest FROM supervisor.states ORDER BY seq DESC LIMIT 1").fetchone()
+            if tip != (_state(db),):
+                raise ValueError("drill ledger diverges from supervisor")
+        yield db
+        if write:
+            _checkpoint(db)
+
+
+def provision(path, approvers, *, anchor):
+    """Retain the returned identity and anchor location outside ledger backups."""
     pins = tuple(key_id(k) for k in approvers)
     if len(pins) != 2 or len(set(pins)) != 2:
         raise ValueError("two decision keys required")
+    if path.resolve() == anchor.resolve() or anchor.exists():
+        raise ValueError("fresh separate supervisor database required")
+    ledger = Ledger(path, anchor, secrets.token_hex(32))
     path.touch(exist_ok=False)
-    with closing(sqlite3.connect(path)) as db, db:
+    anchor.touch(exist_ok=False)
+    with _transaction(ledger, create=True, write=True) as db:
+        db.execute("CREATE TABLE supervisor.states(seq INTEGER PRIMARY KEY, digest TEXT NOT NULL)")
+        for event in ("UPDATE", "DELETE"):
+            db.execute(f"CREATE TRIGGER supervisor.states_{event} BEFORE {event} ON states "
+                       "BEGIN SELECT RAISE(ABORT, 'immutable checkpoint'); END")
+        db.execute("CREATE TABLE enrollment_scope(identity TEXT PRIMARY KEY)")
+        db.execute("INSERT INTO enrollment_scope VALUES (?)", (ledger.identity,))
         db.execute("CREATE TABLE authority(id INTEGER PRIMARY KEY CHECK(id=1), pins BLOB NOT NULL)")
         db.execute("INSERT INTO authority VALUES (1,?)", (_encode(*pins),))
         append_only(db, "authority", "id")
@@ -58,12 +126,7 @@ def provision(path, approvers):
         db.execute("CREATE TABLE probes(digest TEXT PRIMARY KEY, result BLOB NOT NULL)")
         append_only(db, "enrollments", "source")
         append_only(db, "probes", "digest")
-
-
-def _open(path):
-    if path.is_symlink() or not path.is_file():
-        raise ValueError("missing drill ledger")
-    return sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True)
+    return ledger
 
 
 def _authorize(db, approvers):
@@ -79,14 +142,13 @@ def _verify(message, keys, signatures, domain):
 
 def enroll(path, incident, target, roster, approvers, approvals, acceptances):
     roster, approvers = tuple(roster), tuple(approvers)
-    message = proposal(incident, target, roster, approvers)
+    message = proposal(incident, target, roster, approvers, ledger=path)
     _verify(message, approvers, approvals, ENROLL)
     _verify(message, roster, acceptances, ACCEPT)
     source = incident["trust"]["identity"]
     digest = receipt(message)
-    challenge = _encode(RESUME, digest, secrets.token_hex(32), "synthetic-check-only")
-    with closing(_open(path)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
+    challenge = _encode(RESUME, digest, secrets.token_hex(32), "synthetic-check-only", path.identity)
+    with _transaction(path, write=True) as db:
         _authorize(db, approvers)
         if db.execute("SELECT 1 FROM enrollments WHERE source IN (?,?) OR target IN (?,?)",
                       (source, target, source, target)).fetchone():
@@ -95,11 +157,16 @@ def enroll(path, incident, target, roster, approvers, approvals, acceptances):
     return challenge
 
 
-def _result(challenge, digest, target, roster, approvers, releases, proofs):
+def _validate(challenge, digest, identity):
     fields = json.loads(challenge)
-    if (not isinstance(fields, list) or len(fields) != 4 or fields[:2] != [RESUME, digest]
-            or not re.fullmatch("[0-9a-f]{64}", fields[2]) or fields[3] != "synthetic-check-only"):
+    if (not isinstance(fields, list) or len(fields) != (4 if identity is None else 5) or fields[:2] != [RESUME, digest]
+            or not re.fullmatch("[0-9a-f]{64}", fields[2]) or fields[3] != "synthetic-check-only"
+            or (identity is not None and fields[4] != identity)):
         raise ValueError("unexpected drill challenge")
+
+
+def _result(challenge, digest, target, roster, approvers, releases, proofs, identity):
+    _validate(challenge, digest, identity)
     _verify(challenge, approvers, releases, RESUME)
     _verify(challenge, roster[:2], proofs, PROBE)
     return _encode(PROBE, target, digest, receipt(challenge), "simulated", "source-frozen")
@@ -108,36 +175,68 @@ def _result(challenge, digest, target, roster, approvers, releases, proofs):
 def simulate(path, incident, target, roster, approvers, releases, proofs):
     """Consume the persisted challenge once after independent release and a two-role probe."""
     roster, approvers = tuple(roster), tuple(approvers)
-    digest = receipt(proposal(incident, target, roster, approvers))
-    with closing(_open(path)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
+    digest = receipt(proposal(incident, target, roster, approvers, ledger=path))
+    with _transaction(path, write=True) as db:
         _authorize(db, approvers)
         row = db.execute("SELECT challenge FROM enrollments WHERE digest=?", (digest,)).fetchone()
         if not row or db.execute("SELECT 1 FROM probes WHERE digest=?", (digest,)).fetchone():
             raise ValueError("missing or consumed drill enrollment")
         challenge = row[0]
-        result = _result(challenge, digest, target, roster, approvers, releases, proofs)
+        result = _result(challenge, digest, target, roster, approvers, releases, proofs, path.identity)
         db.execute("INSERT INTO probes VALUES (?,?)", (digest, result))
     return result
 
 
+@contextmanager
+def _reader(path, recover):
+    if isinstance(path, Ledger):
+        with _transaction(path, recover=recover) as db:
+            yield db
+    else:
+        # Closed pre-anchor fixtures support pinned inspection only.
+        with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as db:
+            db.execute("BEGIN")
+            if db.execute("SELECT 1 FROM sqlite_schema WHERE name='enrollment_scope'").fetchone():
+                raise ValueError("supervisor anchor required")
+            yield db
+
+
+def recover(path, incident, target, roster, approvers, approvals, acceptances,
+            releases=(), proofs=()):
+    """Read a pending challenge or a verified completed result without a second transition."""
+    if not isinstance(path, Ledger):
+        raise ValueError("supervisor anchor required")
+    return _read(path, incident, target, roster, approvers, approvals, acceptances, releases, proofs, recover=True)
+
+
 def inspect(path, incident, target, roster, approvers, approvals, acceptances, releases, proofs,
             *, expected_result):
-    """Read a completed drill without replaying the transition or consuming a challenge."""
+    """Read a completed drill using the independently retained result digest."""
+    result = _read(path, incident, target, roster, approvers, approvals, acceptances, releases, proofs)
+    if json.loads(result)[0] != PROBE or receipt(result) != expected_result:
+        raise ValueError("missing or stale drill receipt")
+    return result
+
+
+def _read(path, incident, target, roster, approvers, approvals, acceptances, releases, proofs, *, recover=False):
     roster, approvers = tuple(roster), tuple(approvers)
-    message = proposal(incident, target, roster, approvers)
+    message = proposal(incident, target, roster, approvers, ledger=path if isinstance(path, Ledger) else None)
     _verify(message, approvers, approvals, ENROLL)
     _verify(message, roster, acceptances, ACCEPT)
     digest = receipt(message)
-    if path.is_symlink() or not path.is_file():
-        raise ValueError("missing drill ledger")
-    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+    with _reader(path, recover) as db:
         _authorize(db, approvers)
-        row = db.execute("SELECT challenge,result FROM enrollments JOIN probes USING(digest) "
+        row = db.execute("SELECT challenge,result FROM enrollments LEFT JOIN probes USING(digest) "
                          "WHERE digest=? AND source=? AND target=?",
                          (digest, incident["trust"]["identity"], target)).fetchone()
-    if not row or receipt(row[1]) != expected_result:
-        raise ValueError("missing or stale drill receipt")
-    if row[1] != _result(row[0], digest, target, roster, approvers, releases, proofs):
+    if not row:
+        raise ValueError("missing drill enrollment")
+    if row[1] is None:
+        if not isinstance(path, Ledger):
+            raise ValueError("legacy drill is inspection-only")
+        _validate(row[0], digest, path.identity)
+        return row[0]
+    identity = path.identity if isinstance(path, Ledger) else None
+    if row[1] != _result(row[0], digest, target, roster, approvers, releases, proofs, identity):
         raise ValueError("inconsistent drill receipt")
     return row[1]

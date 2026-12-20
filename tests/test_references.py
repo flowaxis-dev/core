@@ -1,8 +1,11 @@
+from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor
 from base64 import b64encode
 from dataclasses import replace
 from itertools import combinations
 import json
+import shutil
+import sqlite3
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
@@ -192,9 +195,9 @@ class OperatorTests(unittest.TestCase):
         roster = tuple(self.keys[k] for k in self.seats)
         approvers = tuple(self.keys[k] for k in self.fresh[-2:])
         path = self.path / self._testMethodName
-        drill.provision(path, approvers)
+        path = drill.provision(path, approvers, anchor=path.with_suffix(".anchor"))
         args = (history, target, roster, approvers)
-        message = drill.proposal(*args)
+        message = drill.proposal(*args, ledger=path)
         approvals = self.sign(message, self.fresh[-2:], drill.ENROLL)
         acceptances = self.sign(message, self.seats, drill.ACCEPT)
         return (path, *args), approvals, acceptances
@@ -216,7 +219,7 @@ class OperatorTests(unittest.TestCase):
                                (approvals, acceptances[:-1]), (approvals, acceptances[::-1])):
             self.assertRaises(ValueError, drill.enroll, *args, votes, accepts)
         swapped = (*args[:-1], args[-1][::-1])
-        message = drill.proposal(*swapped[1:])
+        message = drill.proposal(*swapped[1:], ledger=args[0])
         with self.assertRaisesRegex(ValueError, "unexpected decision keys"):
             drill.enroll(*swapped, self.sign(message, self.fresh[-2:][::-1], drill.ENROLL),
                          self.sign(message, self.seats, drill.ACCEPT))
@@ -258,3 +261,58 @@ class OperatorTests(unittest.TestCase):
 
         with ThreadPoolExecutor(2) as pool:
             self.assertEqual(sum(pool.map(attempt, range(2))), 1)
+
+    def test_restored_ledger_or_anchor_blocks_replay(self):
+        args, approvals, accepts = self.prepare_drill()
+        ledger = args[0]
+        challenge = drill.enroll(*args, approvals, accepts)
+        pending = ledger.path.with_suffix(".pending")
+        old_anchor = ledger.anchor.with_suffix(".previous")
+        shutil.copyfile(ledger.path, pending)
+        shutil.copyfile(ledger.anchor, old_anchor)
+        releases = self.sign(challenge, self.fresh[-2:], drill.RESUME)
+        proofs = self.sign(challenge, self.seats[:2], drill.PROBE)
+        result = drill.simulate(*args, releases, proofs)
+        for stale in (replace(ledger, path=pending), replace(ledger, anchor=old_anchor)):
+            with self.assertRaisesRegex(ValueError, "diverges"):
+                drill.simulate(stale, *args[1:], releases, proofs)
+            self.assertRaises(ValueError, drill.recover, stale, *args[1:], approvals, accepts, releases, proofs)
+        self.assertRaises(ValueError, drill.inspect, ledger.path, *args[1:], approvals, accepts,
+                          releases, proofs, expected_result=refs.receipt(result))
+
+    def test_missing_or_substituted_database(self):
+        args, approvals, accepts = self.prepare_drill()
+        ledger = args[0]
+        missing = ledger.path.with_suffix(".missing")
+        other = drill.provision(ledger.path.with_suffix(".other"), args[-1],
+                                anchor=ledger.path.with_suffix(".other-anchor"))
+        for invalid in (replace(ledger, anchor=missing), replace(ledger, path=missing),
+                        replace(ledger, path=other.path), replace(ledger, anchor=other.anchor), other):
+            self.assertRaises(ValueError, drill.enroll, invalid, *args[1:], approvals, accepts)
+        self.assertFalse(missing.exists())
+        with closing(sqlite3.connect(ledger.path)) as db, db:
+            db.execute("CREATE TABLE unexpected(x)")
+        self.assertRaises(ValueError, drill.enroll, *args, approvals, accepts)
+
+    def test_interrupted_transitions_and_lost_acknowledgements(self):
+        args, approvals, accepts = self.prepare_drill()
+        original = drill._checkpoint
+
+        def interrupted(db):
+            original(db)
+            raise OSError("interrupted before commit")
+
+        with patch.object(drill, "_checkpoint", side_effect=interrupted):
+            self.assertRaises(OSError, drill.enroll, *args, approvals, accepts)
+        self.assertRaises(ValueError, drill.recover, *args, approvals, accepts)
+        challenge = drill.enroll(*args, approvals, accepts)
+        self.assertEqual(challenge, drill.recover(*args, approvals, accepts))
+        releases = self.sign(challenge, self.fresh[-2:], drill.RESUME)
+        proofs = self.sign(challenge, self.seats[:2], drill.PROBE)
+        with patch.object(drill, "_checkpoint", side_effect=interrupted):
+            self.assertRaises(OSError, drill.simulate, *args, releases, proofs)
+        self.assertEqual(challenge, drill.recover(*args, approvals, accepts))
+        result = drill.simulate(*args, releases, proofs)
+        self.assertRaises(ValueError, drill.recover, *args, approvals, accepts)
+        self.assertEqual(result, drill.recover(*args, approvals, accepts, releases, proofs))
+        self.assertRaises(ValueError, drill.simulate, *args, releases, proofs)

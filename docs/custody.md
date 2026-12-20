@@ -200,9 +200,22 @@ If any input is missing or disputed, retain the conflicting copies and stop. Do 
 
 Use offline.resumption only in an isolated simulation. The source stays frozen. Nothing from this module is accepted by a production workflow. The incident input is the complete set of arguments to reconcile, including both signed keeper deposits and independently supplied pins. A FrozenHistory report alone is insufficient.
 
-1. Provision a new supervisor ledger once with two distinct, externally approved decision keys. Keep its location and identity outside the evidence archive. Use a fresh target identity and six distinct keys in ROSTER order. Exclude all earlier participants, revoked keys, decision keys and keys from the original review and custody history.
+1. Provision a new supervisor ledger once with two distinct, externally approved decision keys and a separate anchor path. Keep its location and identity outside the evidence archive. Use a fresh target identity and six distinct keys in ROSTER order. Exclude all earlier participants, revoked keys, decision keys and keys from the original review and custody history.
 2. Reconcile the incident and review the exact proposal. Both decision makers sign it under ENROLL. The six new participants sign under ACCEPT. Store signatures separately for readback. Call enroll to persist the identity pair and a random challenge. An enrollment alone cannot resume the drill.
 3. Review the returned challenge separately. Both decision makers sign under RESUME and the incoming operator and witness sign under PROBE. Call simulate with the original reconciliation inputs. The result is a synthetic check only. Record its SHA-384 digest outside the ledger.
 4. Call inspect with the full signed transcript and expected result digest to verify the completed drill in read-only mode. Stop on changed inputs, missing evidence, a lost ledger or a disputed decision.
 
-Uniqueness and replay protection apply to the same intact SQLite ledger. They do not extend across copied or restored databases. The test uses disposable signing processes on one host. It neither grants permissions nor qualifies an operational recovery, separate administration or a production deployment.
+Legacy single-file ledgers are restricted to read-only inspection with their original receipt digest. New drills use the supervisor below. The test uses disposable signing processes on one host. It neither grants permissions nor qualifies an operational recovery, separate administration or a production deployment.
+
+## Supervisor checkpoints and fault recovery
+
+Call provision(path, approvers, anchor=separate_path) once. Retain the returned Ledger identity and both trusted locations outside the primary backup. Pass that handle to proposal via ledger= and as the first argument to enroll, simulate, recover and inspect. Pin the identity independently. Signed proposals and challenges include it. Never provision a replacement to bypass a mismatch.
+
+The supervisor compares the ledger schema, scope, decision pins, enrollment rows and probe receipts with the latest SHA-384 state digest before each transition. The ledger and supervisor update in a single [SQLite transaction across attached databases](https://sqlite.org/lang_attach.html). Use local on-disk files with rollback journals in DELETE mode and full synchronization. The implementation rejects WAL. Keep both files and any SQLite journals available to the supervisor during recovery.
+
+- Before a confirmed enrollment, retry enrollment only after reconciling the absence of a committed entry against the supervisor. Preserve the signed proposal and acceptances before submitting.
+- After a lost response, call recover with the complete incident, entry approvals and acceptances. If pending, it returns the original RESUME challenge. Collect or reuse the separate approvals and proofs only for those exact bytes. Retain them before simulation.
+- After a possible completion, include the release signatures and proofs. A committed PROBE result is verified and returned without another consumption. If the challenge remains pending, the previous transition did not commit. Recover permits SQLite journal cleanup. Inspect opens both databases read-only and requires the external result digest.
+- Freeze on a missing file, unexpected identity, mismatched state or invalid signatures. Preserve both stores and investigate. Never select the newer file by timestamp.
+
+The anchor is a trusted supervisor input. A single host cannot establish separate administration. A coordinated restore of both databases and external references is not detected by this profile. The drill does not change the frozen incident or authorize deployment.

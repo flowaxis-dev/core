@@ -52,3 +52,5 @@ For witness and reference guardian changes, allow one fresh successor per archiv
 For simultaneous custody losses, keep issuance suspended. Use offline.reconciliation only with two independently pinned keepers, the original signed history and the separately retained deposit digest. Never turn an incident report into a new enrollment, checkpoint or deployment approval.
 
 Keep offline.resumption isolated from issuance. Reconcile the full signed incident again at each stage. Use two independently pinned drill approvers, fresh participants and a new simulation identity. Never reset a ledger, reopen a source or treat a synthetic result as live authority.
+
+For new drills retain the Ledger identity and supervisor database separately from the primary file. Never recreate either after a fault or retry under a fresh identity. Recover pending challenges or verify completed receipts against the same incident. Do not enable WAL. Legacy single-file ledgers permit pinned inspection only.
