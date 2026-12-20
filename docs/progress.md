@@ -88,3 +88,7 @@ The custody verifier replays planned changes, loss and compromise for the witnes
 ## Concurrent custody losses
 
 Two separate keepers can replay witnessed history and sign identical deposits. Read-only reconciliation checks the current enrollment, expected witness tip and deposit digest and identifies affected role fingerprints. Tests cover all eleven combinations of two or more unavailable roles and conflicting, stale, missing or duplicated proofs. No automated re-enrollment or external service is involved.
+
+## Controlled re-enrollment exercise
+
+A local simulator checks the full reconciled incident, explicit two-person enrollment, six participant acceptances and a separate release challenge. Operator and witness prove control of the new keys for a synthetic check. SQLite serializes competing attempts in the same ledger. Read-only inspection verifies the signed transcript and externally retained receipt. The original scope stays frozen.

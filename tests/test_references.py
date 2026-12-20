@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from base64 import b64encode
 from dataclasses import replace
 from itertools import combinations
@@ -9,7 +10,7 @@ import subprocess
 import tempfile
 import unittest
 
-from offline import reconciliation, references as refs
+from offline import reconciliation, references as refs, resumption as drill
 from offline.witness import key_id
 from tools.signed_evidence import sign_message
 
@@ -21,7 +22,9 @@ class OperatorTests(unittest.TestCase):
         cls.addClassCleanup(temp.cleanup)
         cls.path = Path(temp.name)
         keys = {}
-        for name in ("original", "next", "left", "right", "witness", "spare", "backup"):
+        cls.seats = tuple("new-" + seat for seat in drill.ROSTER)
+        cls.fresh = (*cls.seats, "review1", "review2")
+        for name in (*cls.fresh, "original", "next", "left", "right", "witness", "spare", "backup"):
             key = cls.path / name
             subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", str(key)],
                            check=True)
@@ -182,3 +185,76 @@ class OperatorTests(unittest.TestCase):
                 reconciliation.reconcile(**dict(args, keepers=keepers))
         args["trust"]["revoked"].add(key_id(self.keys["backup"]))
         self.assertRaises(ValueError, reconciliation.reconcile, **args)
+
+    def prepare_drill(self):
+        history = self.incident()
+        target = "f"*64
+        roster = tuple(self.keys[k] for k in self.seats)
+        approvers = tuple(self.keys[k] for k in self.fresh[-2:])
+        path = self.path / self._testMethodName
+        drill.provision(path, approvers)
+        args = (history, target, roster, approvers)
+        message = drill.proposal(*args)
+        approvals = self.sign(message, self.fresh[-2:], drill.ENROLL)
+        acceptances = self.sign(message, self.seats, drill.ACCEPT)
+        return (path, *args), approvals, acceptances
+
+    def sign(self, message, names, domain):
+        return tuple(sign_message(message, self.path / name, domain) for name in names)
+
+    def test_drill_requires_fresh_identity_and_roles(self):
+        (_, history, target, roster, reviewers), _, _ = self.prepare_drill()
+        for identity, keys in ((self.scope[0], roster), ("bad", roster), (target, roster[:-1]),
+                               (target, roster[:1]*6), (target, reviewers+roster[2:])):
+            self.assertRaises(ValueError, drill.proposal, history, identity, keys, reviewers)
+        for old in self.keys.keys() - set(self.fresh):
+            self.assertRaises(ValueError, drill.proposal, history, target, (self.keys[old], *roster[1:]), reviewers)
+
+    def test_drill_cannot_use_report_or_substitute_approvers(self):
+        args, approvals, acceptances = self.prepare_drill()
+        for votes, accepts in (((), acceptances), (approvals[:1]*2, acceptances),
+                               (approvals, acceptances[:-1]), (approvals, acceptances[::-1])):
+            self.assertRaises(ValueError, drill.enroll, *args, votes, accepts)
+        swapped = (*args[:-1], args[-1][::-1])
+        message = drill.proposal(*swapped[1:])
+        with self.assertRaisesRegex(ValueError, "unexpected decision keys"):
+            drill.enroll(*swapped, self.sign(message, self.fresh[-2:][::-1], drill.ENROLL),
+                         self.sign(message, self.seats, drill.ACCEPT))
+        args[1]["copies"] = args[1]["copies"][:1]
+        self.assertRaises(ValueError, drill.enroll, *args, approvals, acceptances)
+
+    def test_drill_requires_separate_release_and_stable_incident(self):
+        args, votes, accepts = self.prepare_drill()
+        self.assertRaises(ValueError, drill.simulate, *args, votes, accepts[:2])
+        challenge = drill.enroll(*args, votes, accepts)
+        self.assertRaises(ValueError, drill.enroll, *args, votes, accepts)
+        release = self.sign(challenge, self.fresh[-2:], drill.RESUME)
+        proof = self.sign(challenge, self.seats[:2], drill.PROBE)
+        for bad, keys in ((votes, proof), (release, accepts[:2]), (release[:1], proof),
+                          (release, proof[::-1])):
+            self.assertRaises(ValueError, drill.simulate, *args, bad, keys)
+        changed = dict(args[1], unavailable=("guardian-1", "guardian-2"))
+        self.assertRaises(ValueError, drill.simulate, args[0], changed, *args[2:], release, proof)
+        result = drill.simulate(*args, release, proof)
+        self.assertEqual(json.loads(result)[-2:], ["simulated", "source-frozen"])
+        complete = (*args, votes, accepts, release, proof)
+        self.assertEqual(drill.inspect(*complete, expected_result=refs.receipt(result)), result)
+        self.assertRaises(ValueError, drill.inspect, *complete, expected_result="0"*96)
+        self.assertRaises(ValueError, drill.simulate, *args, release, proof)
+
+    def test_only_one_concurrent_drill_completes(self):
+        args, votes, accepts = self.prepare_drill()
+        challenge = drill.enroll(*args, votes, accepts)
+        release = self.sign(challenge, self.fresh[-2:], drill.RESUME)
+        proofs = self.sign(challenge, self.seats[:2], drill.PROBE)
+
+        def attempt(_):
+            try:
+                drill.simulate(*args, release, proofs)
+                return True
+            except ValueError as error:
+                self.assertIn("consumed", str(error))
+                return False
+
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(attempt, range(2))), 1)

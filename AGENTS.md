@@ -50,3 +50,5 @@ For witnessed references pin enrollment and the latest witness checkpoint outsid
 For witness and reference guardian changes, allow one fresh successor per archive version. Require all unaffected roles and successor acceptance, plus outgoing approval for planned changes. Stop on multiple unavailable roles or an unconfirmed prior witness tip. Do not change policy guardians implicitly.
 
 For simultaneous custody losses, keep issuance suspended. Use offline.reconciliation only with two independently pinned keepers, the original signed history and the separately retained deposit digest. Never turn an incident report into a new enrollment, checkpoint or deployment approval.
+
+Keep offline.resumption isolated from issuance. Reconcile the full signed incident again at each stage. Use two independently pinned drill approvers, fresh participants and a new simulation identity. Never reset a ledger, reopen a source or treat a synthetic result as live authority.
