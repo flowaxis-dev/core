@@ -200,3 +200,7 @@ The internal Lambda build uploads only its verified ZIP. A distinct delivery run
 ## 2026-12-20 - Independent GitHub Actions runs
 
 Added Lambda ZIP handoff on internal release PRs. The second workflow waits for the matching Library checks producer, verifies the API and Feature record against Git, downloads the original ZIP by ID and exercises simulated Main without rebuilding. Tests cover wrong PRs, forks, failed or retried producers, timeout, duplicate runs, artifact substitution and expiry. Review both checks and their run IDs. The one-day public sample and private offline retention are separate.
+
+## 2026-12-20 - Promotion across three Git revisions
+
+The independent receiver now selects the previous Feature qualification on PR synchronization. It checks historical merge parents and input continuity, downloads the previous ZIP separately, and exercises Release and Main against real distinct Git revisions with synthetic approvals. The simulated tag and publisher are checked after delivery. Tests cover false ancestry, changed inputs, wrong parentage, reused IDs, attempts and digest drift. Protected branches and tags are unchanged.

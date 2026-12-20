@@ -22,7 +22,7 @@ def api(path):
         ["gh", "api", f"repos/{PROJECT}/actions/{path}"], timeout=30))
 
 
-def producer(page, pr, receiver):
+def producer(page, pr, receiver, *, source_head=None):
     if page["total_count"] != len(page["workflow_runs"]):
         raise ValueError("incomplete run inventory")
     matches = [r for r in page["workflow_runs"] if r["path"] == ".github/workflows/check.yml"]
@@ -31,7 +31,7 @@ def producer(page, pr, receiver):
     run, = matches
     if (run["id"] == receiver or run["run_attempt"] != 1 or run["event"] != "pull_request"
             or run["repository"]["id"] != REPO or run["head_repository"]["id"] != REPO
-            or run["head_sha"] != pr["head"]["sha"]):
+            or run["head_sha"] != (source_head or pr["head"]["sha"])):
         raise ValueError("wrong producer")
     if run["status"] != "completed":
         return None
@@ -72,7 +72,12 @@ def select(env, pr):
     else:
         raise ValueError("producer timeout")
 
+    return evidence(run, pr, env["GITHUB_SHA"])
+
+
+def evidence(run, pr, revision, *, ref='HEAD'):
     source = run["id"]
+    head = run["head_sha"]
     jobs = api(f"runs/{source}/attempts/1/jobs?per_page=100")["jobs"]
     preview, = [j for j in jobs if j["name"] == PREVIEW and j["conclusion"] == "success"]
     log = subprocess.check_output(["gh", "run", "view", str(source), "-R", PROJECT,
@@ -89,10 +94,10 @@ def select(env, pr):
 
     def blob(name):
         # Feature hashes Linux checkout bytes. Avoid platform checkout conversions.
-        return sha256(subprocess.check_output(["git", "cat-file", "blob", f"HEAD:{fixture.as_posix()}/{name}"])).hexdigest()
+        return sha256(subprocess.check_output(["git", "cat-file", "blob", f"{ref}:{fixture.as_posix()}/{name}"])).hexdigest()
 
-    candidate = Candidate(source, head, env["GITHUB_SHA"], git("HEAD^{tree}"),
-                          git("HEAD:" + fixture.as_posix()), blob("pipeline.yaml"),
+    candidate = Candidate(source, head, revision, git(ref + "^{tree}"),
+                          git(ref + ":" + fixture.as_posix()), blob("pipeline.yaml"),
                           fingerprint({name: blob(name) for name in inputs["locks"]}))
     candidate.verify(record, run, record["sha256"], now)
     if not re.fullmatch("[0-9a-f]{64}", record["sha256"]) or item["digest"] != "sha256:" + record["sha256"]:

@@ -17,6 +17,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: ./.github/actions/simulation
       - name: Wait for this candidate's Library checks
         id: source
@@ -46,3 +47,36 @@ jobs:
           test "$(python -B tools/validate_zip.py "$PACKAGE_1" --arch arm64)" = "$EXPECTED"
           python -B -m unittest integration.test_delivery.DeliveryTests.test_go_original_without_rebuild -v
           echo "Verified Lambda ZIP $SOURCE_RUN $GITHUB_RUN_ID $ARTIFACT_ID $EXPECTED"
+
+      - name: Verify the prior Feature qualification
+        if: github.event.action == 'synchronize'
+        id: prior
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_RUN: ${{ steps.source.outputs.producer }}
+          CURRENT_ARTIFACT: ${{ steps.source.outputs.artifact }}
+          CURRENT_DIGEST: ${{ steps.source.outputs.digest }}
+        run: python -B -m offline.revision_promotion
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: steps.prior.outcome == 'success'
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.prior.outputs.producer }}
+          artifact-ids: ${{ steps.prior.outputs.artifact }}
+          path: ${{ runner.temp }}/original
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Promote prior ZIP across Feature Release and Main revisions
+        if: steps.prior.outcome == 'success'
+        env:
+          EXPECTED: ${{ steps.prior.outputs.digest }}
+          EXECUTOR: ${{ steps.prior.outputs.executor }}
+          FEATURE_RUN: ${{ steps.prior.outputs.producer }}
+          FEATURE_ARTIFACT: ${{ steps.prior.outputs.artifact }}
+          PYTHONPATH: adapters/cloud-aws:adapters/iac-opentofu
+        run: |
+          shopt -s nullglob dotglob
+          files=("$RUNNER_TEMP"/original/*)
+          test "${#files[@]}" -eq 1
+          ORIGINAL_ZIP="${files[0]}" python -B -m offline.revision_promotion
+          echo "Promoted original ZIP $FEATURE_RUN $FEATURE_ARTIFACT $EXPECTED"

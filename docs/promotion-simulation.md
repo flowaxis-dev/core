@@ -2,6 +2,14 @@
 
 These workflow_call entrypoints run Core's synthetic scenarios on the pull request candidate. The jobs have contents read permission. They do not subscribe to branch pushes, create GitHub releases, write tags, request credentials or contact AWS. Run them only as library checks in this repository.
 
+## Promotion across revisions
+
+On an internal release PR synchronize event, the independent Lambda ZIP handoff workflow also exercises three Git revisions. The previous PR head is Feature, the updated head stands in for Release and the GitHub candidate for Main. This is a simulation. The actual protected branches stay unchanged. Opening a PR establishes the baseline for the next update.
+
+The receiver verifies the previous successful Feature run using the event's before SHA and the historical candidate's two parents and tree. The previous head must be an ancestor of the new head. The Lambda example including infra, tools, contracts, integration, dependency lock and build workflow inputs must match. Main must have the expected parents and exactly the Release tree. Any divergence requires new qualification.
+
+The prior ZIP is downloaded by its original run and artifact IDs to a separate directory. The current checks still build their own regression fixture. Its digest must agree, but its artifact cannot substitute for the prior ZIP. Only the prior file reaches this promotion. With HOM enabled the model promotes the verified HOM bytes. Otherwise Main uses that file directly. Readback checks the simulated publisher and the tag points only to the candidate in memory. A missing prior artifact, ambiguous or expired evidence, and retries all block this path. No rebuild fallback exists.
+
 ## Release
 
 The model accepts an integrated same-repository change from feature/**, dev/**, fix or fix/** into release/X.Y.Z. It rejects a seed, a failed or missing check result, and an invalid revision. An updated candidate invalidates previous evidence even when the latest run fails.

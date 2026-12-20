@@ -37,3 +37,5 @@ The [F5 integration test](docs/delivery-simulation.md) exercises synthetic OIDC,
 See [v1 compatibility, merge review and provenance](docs/governance.md) and [pilot prerequisites](docs/pilot-readiness.md). The candidate has no stable major reference.
 
 The [independent Lambda ZIP receiver](docs/custody.md#independent-actions-receiver) runs on the same internal release PR in a separate workflow. Review both Library checks and Lambda ZIP handoff for the same candidate.
+
+On PR updates, [promotion across revisions](docs/promotion-simulation.md#promotion-across-revisions) checks the prior Feature ZIP against the new Release and Main simulation revisions without rebuilding that ZIP.

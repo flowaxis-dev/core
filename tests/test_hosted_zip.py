@@ -71,11 +71,18 @@ class HostedZipTests(unittest.TestCase):
         job = data["jobs"]["receive-lambda"]
         self.assertNotIn("permissions", job)
         self.assertEqual(job["steps"][0]["with"]["persist-credentials"], "false")
-        download, = [s for s in job["steps"] if s.get("uses", "").startswith("actions/download-artifact@")]
+        download, previous = [s for s in job["steps"] if s.get("uses", "").startswith("actions/download-artifact@")]
         self.assertRegex(download["uses"], r"@[a-f0-9]{40}$")
         self.assertEqual(download["with"]["artifact-ids"], "${{ steps.source.outputs.artifact }}")
         self.assertEqual(download["with"]["run-id"], "${{ steps.source.outputs.producer }}")
         self.assertEqual(download["with"]["skip-decompress"], "true")
         self.assertEqual(download["with"]["digest-mismatch"], "error")
+        self.assertEqual(previous["with"]["run-id"], "${{ steps.prior.outputs.producer }}")
+        self.assertEqual(previous["with"]["artifact-ids"], "${{ steps.prior.outputs.artifact }}")
+        self.assertEqual(previous["with"]["path"], "${{ runner.temp }}/original")
+        self.assertEqual(previous["uses"], download["uses"])
+        self.assertEqual(previous["if"], "steps.prior.outcome == 'success'")
+        self.assertEqual(previous["with"]["skip-decompress"], "true")
+        self.assertEqual(previous["with"]["digest-mismatch"], "error")
         self.assertNotIn("upload-artifact", path.read_text())
         self.assertNotIn("package_go", path.read_text())
