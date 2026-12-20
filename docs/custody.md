@@ -485,3 +485,13 @@ On loss of one gate, exclusive restart locks both survivors, checks their bindin
 Only an unconverted predecessor gate with its original binding and matching unconverted authority records can initialize peers. Conversion records the format in the authorities to prevent a restored legacy gate from repeating that exception. A current single gate cannot authorize its own recovery. Do not recreate missing evidence from an arbitrary backup.
 
 This local model requires trusted paths, stable file identities, rollback journals and SQLite locking across the participating files. The peer directories share a machine. The exercise does not establish distributed consensus, independent physical storage or protection against restoring every trusted record together.
+
+## Go Lambda ZIP across Core runs
+
+The private controller uses offline.go_zip with the existing retention archive and witness. The public workflow needs no additional permissions, secret, upload or manual digest. Each candidate comes from the reviewed PR snapshot and Git objects. Use the Git blob hashes for pipeline.yaml and lock files to avoid checkout line ending changes. The fixture tree covers the entire example, including app and infra.
+
+1. For a successful first-attempt Core PR, compare the Feature record with its API run, workflow revision, candidate tree, matrix and locally reproduced Linux arm64 ZIP. Candidate.ticket checks the ZIP layout and digest. Sign the resulting ticket under the retention namespace outside CI and call retain once. Keep the original candidate, public key, ticket and witness identity outside the archive.
+2. After the producer exits, independently review a later successful PR run. Call receive with the retained ticket, both candidates, new Feature record and observed API data. Require the same example tree, configuration, locks and exact ZIP digest. An unrelated documentation change may change the repository tree. An attempt retry cannot replace either run. Both observations must be fresh at verification and the receiver must start after retention.
+3. Only a confirmed claim releases bytes. Read back the digest and use recover without a receiver for inspection. A missing witness, replay or partial commit blocks reuse. A failure after claim requires reconciliation. Never rebuild to satisfy a claim.
+
+The rehearsal attests a locally reproduced copy matching CI. It does not download a hosted artifact or grant deployment permission. Separate local files share a physical failure domain. Retention and claim windows remain seven days and 24 hours respectively.

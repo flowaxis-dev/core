@@ -8,6 +8,8 @@ On a Core PR into release/X.Y.Z, the dedicated Lambda Feature call returns its e
 
 The second unstripped build serves only as a different version for rollback. Separate processes seal and receive the declared ZIP. Tests compare the recovered bytes with the simulated PROD object and verify the tag. The signature is ephemeral. Feature supplies an unsigned same-run consistency check. On a PR into main, Feature is skipped by design and delivery runs as a standalone regression without that comparison. Release and Main jobs still run their own isolated scenarios.
 
+See [Go ZIP custody across runs](custody.md#go-lambda-zip-across-core-runs) for the private controller that compares two successful PR runs and releases the retained ZIP once.
+
 ## Model
 
 1. Core checks the configuration digest and validates pipeline.yaml. A separate fixture supplies the expected caller, repository, workflow, run, revision, destination and four distinct roles. Disabled HOM is ineligible. The mock compares synthetic issuer, audience, role, caller and time and accepts each session nonce once.

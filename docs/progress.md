@@ -188,3 +188,7 @@ Three fixed gate slots protect a common storage route. A restart can replace one
 Replaced the default Go package in delivery with the declarative Feature phases. A separate Lambda workflow output binds the reproduced ZIP to the same release PR attempt. OpenTofu validation precedes sealing. Delivery covers both received ZIPs through simulated Main and verifies publisher bytes. Profile versions come from the compatibility matrix. Preview and promotion share release syntax. Added regressions for evidence drift, IaC failure, invalid refs and non-boolean merge fields.
 
 Use the current PR checks for acceptance. No cross-run Go transport, production identity, real AWS operation or major alias is enabled. Keep recovery experiments separate from the consumer path.
+
+## 2026-12-20 - Witnessed Go ZIP between PR runs
+
+Added offline.go_zip over the existing ticket, witness and single-consumption ledger. A second successful PR run must match the complete Lambda example and report the same ZIP. Tests cover restart, replay, incomplete storage, drift, stale or premature runs, foreign callers and invalid ZIPs. The private controller retains reproduced bytes separately from CI. The hosted workflow and adapter pins are unchanged. No publication or production rollout.
