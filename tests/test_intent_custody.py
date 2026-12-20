@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from offline import intent_custody as custody
+from offline import channel_registry, intent_custody as custody
 from offline.channel_registry import Registry
 
 
@@ -18,10 +18,8 @@ class IntentCustodyTests(unittest.TestCase):
         self.identity = secrets.token_hex(32)
         self.pin = secrets.token_hex(48)
         self.key = secrets.token_bytes(32)
-        self.private = self.paths("sign", 2)
-        for key in self.private:
-            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
-        self.keys = tuple(key.with_suffix(".pub").read_text().strip() for key in self.private)
+        self.private = list(self.paths("sign", 2))
+        self.keys = self.generate(self.private)
         self.escrow = custody.Escrow(self.keys, self.submit)
         self.stores = self.paths("journal", 2)
         for store in self.stores:
@@ -124,3 +122,141 @@ class IntentCustodyTests(unittest.TestCase):
         self.assertEqual(list(map(len, self.journals())), [2, 2])
         with self.assertRaises(ValueError):
             self.escrow.reconstruct(self.identity, self.previous, self.journals())
+
+    @staticmethod
+    def generate(paths):
+        for key in paths:
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+        return tuple(key.with_suffix(".pub").read_text().strip() for key in paths)
+
+    def with_reserves(self):
+        reserves = self.paths("reserve", 2)
+        keys = self.generate(reserves)
+        self.escrow = custody.Escrow(self.keys, self.submit, keys)
+        self.stores = list(self.paths("v2journal", 2))
+        for store in self.stores:
+            custody.provision(store, self.identity, self.escrow.enrollment)
+        path, *mirrors = self.paths("v2")
+        self.owner = Registry.provision(path, self.identity, self.key, self.pin,
+                                        mirrors=mirrors, escrow=self.escrow)
+        return reserves
+
+    def seed(self, slot, key):
+        fresh = self.root / ("restored" + str(slot))
+        self.escrow.restore_keeper(fresh, slot, self.identity, self.owner.receipt, self.journals())
+        self.stores[slot] = fresh
+        self.private[slot] = key
+
+    def test_both_standbys_in_order_preserve_revocation_and_rebuild(self):
+        reserves = self.with_reserves()
+        self.owner.revoke()
+        for i in (1, 0):
+            self.seed(i, reserves[i])
+            self.owner.activate_keeper(i, self.journals())
+            with self.assertRaises(ValueError):
+                self.owner.activate_keeper(i, self.journals())
+            with self.assertRaisesRegex(ValueError, "inactive"):
+                self.owner.checkpoint()
+        self.assertEqual(self.escrow.active(self.escrow.reconstruct(
+            self.identity, self.owner.receipt, self.journals())), self.escrow.reserves)
+        path, *mirrors = self.paths("rebuilt")
+        new = Registry.rebuild_set(path, self.identity, self.owner.receipt, mirrors=mirrors,
+                                   escrow=self.escrow, journals=self.journals())
+        new.recover(secrets.token_bytes(32))
+        self.assertEqual(new.checkpoint(), self.pin)
+
+    def test_restore_only_from_current_pair_without_resigning(self):
+        before = self.journals()
+        self.owner.rotate(self.key, secrets.token_bytes(32))
+        target = self.root / "replacement"
+        for bad in (before, self.journals()[:1], self.journals()[::-1]):
+            with self.assertRaises(ValueError):
+                self.escrow.restore_keeper(target, 0, self.identity, self.owner.receipt, bad)
+            self.assertFalse(target.exists())
+        self.escrow.restore_keeper(target, 0, self.identity, self.owner.receipt, self.journals())
+        self.assertEqual(custody.read(target), self.journals()[0])
+        with self.assertRaises(FileExistsError):
+            self.escrow.restore_keeper(target, 0, self.identity, self.owner.receipt, self.journals())
+        with self.assertRaises(ValueError):
+            self.owner.activate_keeper(0, self.journals())
+
+    def test_no_self_nomination_or_reserve_reuse(self):
+        with self.assertRaises(ValueError):
+            custody.Escrow(self.keys, self.submit, self.keys).enrollment
+        self.with_reserves()
+        previous = self.owner.receipt
+        with self.assertRaisesRegex(ValueError, "signature"):
+            self.owner.activate_keeper(0, self.journals())
+        self.assertEqual(self.owner.receipt, previous)
+
+    def interrupt(self, operation, stop):
+        retained = []
+        self.owner.retain_intent = retained.append
+
+        def submit(i, data):
+            result = self.submit(i, data)
+            if i == stop:
+                raise TimeoutError()
+            return result
+        self.owner.escrow = custody.Escrow(self.keys, submit, self.escrow.reserves)
+        with self.assertRaises(TimeoutError):
+            operation()
+        self.owner = Registry(self.owner.path, self.identity, self.owner.receipt,
+                              self.owner.mirrors, escrow=self.escrow)
+        return retained[0]
+
+    def test_restart_with_partial_activation(self):
+        reserves = self.with_reserves()
+        self.seed(0, reserves[0])
+        intent = self.interrupt(lambda: self.owner.activate_keeper(0, self.journals()), 0)
+        self.owner.reconcile_deposits(self.journals(), intent)
+        self.owner.revoke()
+        self.assertEqual(list(map(len, self.journals())), [3, 3])
+
+    def test_reconcile_only_authenticated_exact_pending_operation(self):
+        intent = self.interrupt(self.owner.revoke, 0)
+        a, b = self.journals()
+        corrupted = (a[1][0], b"invalid")
+        for bad in ((a[:1], b), (a, []), (a+a, b), ([a[0], corrupted], b), (a, b+[a[1]])):
+            with self.assertRaises(ValueError):
+                self.owner.reconcile_deposits(bad, intent)
+        with self.assertRaises(ValueError):
+            self.owner.reconcile_deposits((a, b), "wrong")
+        self.assertEqual(self.journals(), (a, b))
+        self.owner.reconcile_deposits((a, b), intent)
+        with self.assertRaises(ValueError):
+            self.owner.reconcile_deposits((a, b), intent)
+        with self.assertRaisesRegex(ValueError, "inactive"):
+            self.owner.checkpoint()
+
+    def test_both_acknowledgements_lost(self):
+        successor = secrets.token_bytes(32)
+        intent = self.interrupt(lambda: self.owner.rotate(self.key, successor), 1)
+        pending = self.journals()
+        self.owner.reconcile_deposits(pending, intent)
+        self.assertEqual(self.journals(), pending)
+        self.owner.rotate(successor, secrets.token_bytes(32))
+
+    def test_custodian_changes_require_original_exchange(self):
+        rows = self.escrow.reconstruct(self.identity, self.previous, self.journals())
+        row = (2, "prepare", rows[0][2], secrets.token_hex(48))
+        self.escrow.retain(self.identity, rows + [row])
+        intent = channel_registry._intent(self.identity, self.previous, row)
+        with self.assertRaisesRegex(ValueError, "original external operation"):
+            self.owner.reconcile_deposits(self.journals(), intent)
+        self.assertEqual(self.owner.checkpoint(), self.pin)
+
+    def test_lost_activation_receipt_uses_incoming_public_key(self):
+        reserves = self.with_reserves()
+        previous = self.owner.receipt
+        self.seed(1, reserves[1])
+        self.owner.activate_keeper(1, self.journals())
+        proofs = tuple(j[-1] for j in self.journals())
+        args = dict(mirrors=self.owner.mirrors, escrow=self.escrow)
+        old_signature = custody.sign_message(proofs[1][0], self.root/"sign1"/"file", custody.DOMAIN)
+        with self.assertRaisesRegex(ValueError, "signature"):
+            Registry.recover_receipt(self.owner.path, self.identity, previous,
+                                     proofs=(proofs[0], (proofs[1][0], old_signature)), **args)
+        restored = Registry.recover_receipt(self.owner.path, self.identity, previous,
+                                            proofs=proofs, **args)
+        self.assertEqual(restored.receipt, self.owner.receipt)

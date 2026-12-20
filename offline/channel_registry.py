@@ -25,8 +25,11 @@ def _receipt(identity, rows):
 _REPLACEMENTS = ("replace-east", "replace-west", "rebuild-set")
 
 
+_ACTIVATIONS = ("activate-keeper-0", "activate-keeper-1")
+
+
 def _revoked(rows):
-    return next(row[1] for row in reversed(rows) if row[1] not in _REPLACEMENTS) == "revoke"
+    return next(row[1] for row in reversed(rows) if row[1] not in _REPLACEMENTS + _ACTIVATIONS) == "revoke"
 
 
 def _intent(identity, previous, row):
@@ -49,12 +52,15 @@ def _validate_successor(rows):
     channel._hex(pin, 96)
     if event in ("rotate", "recover"):
         valid = pin == previous and all(row[2] != fingerprint for row in rows[:-1])
+    elif event in _ACTIVATIONS:
+        valid = (rows[0][1].startswith("escrow-v2/") and pin == previous and fingerprint == key
+                 and all(row[1] != event for row in rows[:-1]))
     elif event == "revoke" or event in _REPLACEMENTS:
         valid = pin == previous and fingerprint == key
     else:
         valid = (event in ("prepare", "confirm") and fingerprint == key
                  and all(row[3] != pin for row in rows[:-1]))
-    if event not in _REPLACEMENTS and _revoked(rows[:-1]) != (event == "recover"):
+    if event not in _REPLACEMENTS + _ACTIVATIONS and _revoked(rows[:-1]) != (event == "recover"):
         valid = False
     if not valid or seq != len(rows):
         raise ValueError("invalid operator transition")
@@ -269,10 +275,10 @@ class Registry:
             yield rows
             if write and len(rows) > count:
                 _validate_successor(rows)
+                if self.retain_intent is not None:
+                    self.retain_intent(_intent(self.identity, self.receipt, rows[-1]))
                 if self.escrow is not None:
                     self.escrow.retain(self.identity, rows)
-                elif self.retain_intent is not None:
-                    self.retain_intent(_intent(self.identity, self.receipt, rows[-1]))
                 _append(db, schemas, rows[-1])
         if write:
             self.receipt = _receipt(self.identity, rows)
@@ -305,6 +311,21 @@ class Registry:
     def rotate(self, current, successor):
         _fingerprint(current)
         self._change("rotate", current, successor)
+
+    def activate_keeper(self, slot, journals):
+        """Fence the outgoing writer and route its slot to the seeded standby first."""
+        if type(slot) is not int or slot not in (0, 1) or self.escrow is None:
+            raise ValueError("expected keeper slot")
+        with self._history(write=True) as rows:
+            self.escrow.reconstruct(self.identity, self.receipt, journals)
+            rows.append((len(rows)+1, _ACTIVATIONS[slot], *rows[-1][2:]))
+
+    def reconcile_deposits(self, journals, intent):
+        """Resume only a locally authorized change on a still-committed prefix."""
+        if self.escrow is None:
+            raise ValueError("signed intent required")
+        with self._history(write=True) as rows:
+            rows.append(self.escrow.pending(self.identity, rows, journals, intent))
 
     def revoke(self):
         """Trusted offline operator only. No possession of the lost key required."""

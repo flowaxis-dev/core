@@ -335,3 +335,19 @@ For a lost acknowledgement supply the ordered pair of (data, signature) records 
 3. The operator deposits a rebuild-set intent and copies history plus activation in one SQLite transaction. Retain the new receipt, rebind both endpoints and keep retired paths fenced. Revocation, used keys and the last custodian checkpoint survive. Recovery of the custodian itself is separate.
 
 An intent can survive a failed local commit. Never promote a proposed receipt from a journal to a trusted commit. If the original operation can be retried safely, retry exactly that operation and preserve failed targets. Stop on ambiguous commit status, lost trust pins, missing evidence or an unavailable keeper. Coordinated rollback of all trust inputs, process isolation and physical fencing require independent operational controls.
+
+## Keeper loss and standby activation
+
+For a new policy use Escrow(keys, submit, reserves=(first, second)). Pin all four distinct public keys in order outside registry and journal backups. Keep the standby signers offline until needed. The enrollment binds one standby per slot. Never retrofit reserves onto an existing enrollment.
+
+For a lost journal, fence its writer and obtain both complete signed exports at the independently retained current receipt. The missing side needs a previously protected export. Call escrow.restore_keeper(fresh_path, slot, identity, receipt, journals) in the keeper domain. It imports the exact signatures into a new file. Compare the export after import. With the original protected key still available, resume the same slot. Stop if the evidence is missing, ahead or stale.
+
+For a lost key, restore the journal as above and route submit for that slot to its pinned standby. Keep the original policy inputs for historical verification. Call owner.activate_keeper(slot, journals) with slot 0 or 1. The survivor and incoming standby must sign the activation itself. The retired key can verify earlier events only. Preserve both exports and the new receipt before rebinding endpoints. Activate one slot at a time. Stop on simultaneous loss or a spent standby. This procedure assumes authorized routing and fencing of the outgoing worker.
+
+## Resume an interrupted local deposit
+
+Before starting a recoverable change set owner.retain_intent to a trusted durable callback outside both keeper stores. It receives the exact intent digest before either submission. Preserve the original private channel key material separately. A digest cannot reconstruct a lost key.
+
+After a restart, reopen the operator and both mirrors under the independently retained committed receipt. If all three still match that prefix, fetch both current exports and call owner.reconcile_deposits(journals, retained_digest). At least one export must include exactly one extra signed event. Every extra event must match the saved intent. The operator retries that same transition with both keepers and commits only after both signatures verify. Use an idempotent callback or leave it unset for this retry. Retain the new receipt before resuming.
+
+This covers rotation, revocation, key recovery and standby activation. If the operator already committed, use receipt recovery. For prepare or confirm repeat the authenticated custodian exchange with the original request. For file replacement or reconstruction follow the original fenced recovery procedure. Stop on missing intent, gaps, divergent deposits or unknown commit status.

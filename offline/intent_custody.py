@@ -86,19 +86,30 @@ def deposit(path, private_key, data):
 class Escrow:
     keys: tuple
     submit: Callable
+    reserves: tuple = ()
 
     @property
     def enrollment(self):
         ids = tuple(map(key_id, self.keys))
         if len(ids) != 2 or len(set(ids)) != 2:
             raise ValueError("two distinct intent keepers required")
+        if self.reserves:
+            ids += tuple(map(key_id, self.reserves))
+            if len(ids) != 4 or len(set(ids)) != 4:
+                raise ValueError("two distinct unused reserves required")
+            return "escrow-v2/" + "/".join(ids)
         return "escrow-v1/" + "/".join(ids)
 
-    def verify(self, identity, rows, proofs):
+    def active(self, rows):
         if rows[0][1] != self.enrollment:
             raise ValueError("wrong intent keepers")
+        events = {row[1] for row in rows}
+        return tuple(self.reserves[i] if event in events else self.keys[i]
+                     for i, event in enumerate(registry._ACTIVATIONS))
+
+    def verify(self, identity, rows, proofs):
         expected = _statement(identity, rows)
-        for key, (data, signature) in zip(self.keys, proofs, strict=True):
+        for key, (data, signature) in zip(self.active(rows), proofs, strict=True):
             if data != expected:
                 raise ValueError("wrong retained intent")
             verify_armor(data, signature, key, DOMAIN)
@@ -117,3 +128,39 @@ class Escrow:
         if not rows or registry._receipt(identity, rows) != receipt:
             raise ValueError("keeper histories do not match committed receipt")
         return rows
+
+    def restore_keeper(self, path, slot, identity, receipt, journals):
+        """Import the exact archived signatures. No old private key is required."""
+        if type(slot) is not int or slot not in (0, 1):
+            raise ValueError("expected keeper slot")
+        exports = tuple(tuple(j) for j in journals)
+        self.reconstruct(identity, receipt, exports)
+        provision(path, identity, self.enrollment)
+        with closing(_connect(path, "rw")) as db, db:
+            db.execute("PRAGMA synchronous=FULL")
+            db.executemany("INSERT INTO deposits VALUES (?,?,?)",
+                           ((n, *record) for n, record in enumerate(exports[slot], 1)))
+
+    def pending(self, identity, rows, journals, intent):
+        n = len(rows)
+        if len(journals) != 2 or any(len(j) not in (n, n+1) for j in journals):
+            raise ValueError("missing or gapped keeper history")
+        receipt = registry._receipt(identity, rows)
+        self.reconstruct(identity, receipt, tuple(j[:n] for j in journals))
+        successor = None
+        for i, journal in enumerate(journals):
+            if len(journal) == n:
+                continue
+            data, signature = journal[n]
+            proposed = rows.copy()
+            _extend(identity, proposed, data)
+            row = proposed[-1]
+            if row[1] not in ("rotate", "revoke", "recover") + registry._ACTIVATIONS:
+                raise ValueError("retry the original external operation")
+            if registry._intent(identity, receipt, row) != intent:
+                raise ValueError("unexpected pending intent")
+            verify_armor(data, signature, self.active(proposed)[i], DOMAIN)
+            successor = row
+        if successor is None:
+            raise ValueError("no pending deposit")
+        return successor
