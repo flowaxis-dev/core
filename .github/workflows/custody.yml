@@ -4,7 +4,7 @@ on:
 permissions:
   contents: read
 env:
-  REVIEWED_SHA: bcca059d4ff11bad1f4a104dc4318689728e4196
+  REVIEWED_SHA: 59fa4bfcf1c79e5d10a0f03b80173f5758746900
 jobs:
   build:
     runs-on: ubuntu-24.04
