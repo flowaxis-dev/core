@@ -152,3 +152,9 @@ A separate opt-in authorization binds the existing authority, nominee and ordere
 ## Recovering export references and rejecting coordinated rollback
 
 A supervisor can enroll two fixed live reference stores at a trusted commit. They retain the original public policy, identity and successive committed receipts and archive digests. Both reserve the exact next intent before keeper deposits. Recovery waits for confirmation of the registry commit and all configured replicas. Tests cover stale working pins and replicas, a restored reference store, an external generation floor, interrupted deposits, failed reservation writes, mirror replacement and a full registry rebuild. This local SQLite exercise assumes trusted storage and path control. If both live stores are restored together, detection needs a separately protected current generation floor. Recovery after loss of a live store remains open.
+
+## Automatic reference replacement and protected generation
+
+ManagedTrust starts a new supervised run or reconnects an existing one without interactive pins. The supervisor creates both signed export copies after a registry commit and confirms the receipt, digest and sequence in two protected controls and two working stores. Missing working files are reconstructed at new names before use. Restart completes an eligible interrupted deposit or pending publication and verifies the committed state. Existing conflicting files and lost controls block recovery.
+
+Tests cover single and double loss, stale histories, interrupted publication, lost acknowledgement, a partial deposit and preservation of damaged files. A six-process local drill advanced five generations and replaced three working files without a supplied hash or counter. Legacy export runs retain their original inspection contract. All stores in this drill share a host.

@@ -24,6 +24,20 @@ def _root(policy, salt):
     return sha384(("flowaxis-export-trust-v1/" + salt + policy).encode()).hexdigest()
 
 
+def _initialize(path, slot, policy, salt, pins, pending=()):
+    path.touch(exist_ok=False)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE scope(id INTEGER PRIMARY KEY, slot INTEGER, policy TEXT, salt TEXT)")
+        db.execute("INSERT INTO scope VALUES(1,?,?,?)", (slot, policy, salt))
+        db.execute("CREATE TABLE pins(seq INTEGER PRIMARY KEY, receipt TEXT, digest TEXT)")
+        db.execute("CREATE TABLE pending(seq INTEGER PRIMARY KEY, intent TEXT)")
+        for table, key in (("scope", "id"), ("pins", "seq"), ("pending", "seq")):
+            append_only(db, table, key)
+        db.executemany("INSERT INTO pins VALUES(?,?,?)", pins)
+        db.executemany("INSERT INTO pending VALUES(?,?)", pending)
+
+
 @dataclass(frozen=True)
 class References:
     identity: str
@@ -37,6 +51,8 @@ class References:
 class ExportTrust:
     paths: tuple[Path, Path]
     root: str
+
+    _writers = ("main", "peer")
 
     def _separate(self, paths):
         domains = {p.parent.resolve() for p in self.paths}
@@ -59,16 +75,7 @@ class ExportTrust:
             owner._policy(rows)
             trust._check_exports(owner, replicas, digest)
             for slot, path in enumerate(trust.paths):
-                path.touch(exist_ok=False)
-                with closing(sqlite3.connect(path)) as db, db:
-                    db.execute("BEGIN IMMEDIATE")
-                    db.execute("CREATE TABLE scope(id INTEGER PRIMARY KEY, slot INTEGER, policy TEXT, salt TEXT)")
-                    db.execute("INSERT INTO scope VALUES(1,?,?,?)", (slot, policy, salt))
-                    db.execute("CREATE TABLE pins(seq INTEGER PRIMARY KEY, receipt TEXT, digest TEXT)")
-                    db.execute("CREATE TABLE pending(seq INTEGER PRIMARY KEY, intent TEXT)")
-                    for table, key in (("scope", "id"), ("pins", "seq"), ("pending", "seq")):
-                        append_only(db, table, key)
-                    db.execute("INSERT INTO pins VALUES(?,?,?)", (len(rows), owner.receipt, digest))
+                _initialize(path, slot, policy, salt, [(len(rows), owner.receipt, digest)])
         owner.export_trust = trust
         return trust
 
@@ -116,7 +123,7 @@ class ExportTrust:
                 return
             if pending:
                 raise ValueError("competing intent")
-            for schema in ("main", "peer"):
+            for schema in self._writers:
                 db.execute(f"INSERT INTO {schema}.pending VALUES(?,?)", (seq+1, intent))
 
     def confirm(self, owner, replicas, digest):
@@ -132,7 +139,7 @@ class ExportTrust:
                 if (len(rows) != seq+1 or registry._receipt(owner.identity, rows[:-1]) != receipt
                         or pending != [(seq+1, registry._intent(owner.identity, receipt, rows[-1]))]):
                     raise ValueError("expected exact reserved successor")
-                for schema in ("main", "peer"):
+                for schema in self._writers:
                     db.execute(f"INSERT INTO {schema}.pins VALUES(?,?,?)", (len(rows), owner.receipt, digest))
 
     def pending_intent(self, owner):

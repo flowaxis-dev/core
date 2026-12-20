@@ -219,7 +219,7 @@ class Registry:
             escrow.retain(identity, rows)
             for row in rows:
                 _append(db, schemas, row)
-        owner.receipt = _receipt(identity, rows)
+        owner._committed(rows)
         return owner
 
     @classmethod
@@ -310,8 +310,14 @@ class Registry:
                 if self.escrow is not None:
                     self.escrow.retain(self.identity, rows)
                 _append(db, schemas, rows[-1])
-        if write:
-            self.receipt = _receipt(self.identity, rows)
+        if write and len(rows) > count:
+            self._committed(rows)
+
+    def _committed(self, rows):
+        self.receipt = _receipt(self.identity, rows)
+        publish = getattr(self.export_trust, "after_commit", None)
+        if publish is not None:
+            publish(self)
 
     @staticmethod
     def _active(rows, key):
@@ -320,9 +326,15 @@ class Registry:
             raise ValueError("inactive channel key")
         return checkpoint
 
+    def _channel_pin(self, rows, key):
+        ready = getattr(self.export_trust, "ready", None)
+        if ready is not None:
+            ready(self)
+        return self._active(rows, key)
+
     def checkpoint(self):
         with self._history() as rows:
-            return self._active(rows, None)
+            return self._channel_pin(rows, None)
 
     def _change(self, event, old, new):
         with self._history(write=True) as rows:
@@ -403,14 +415,14 @@ class Registry:
         if any(path.resolve().parent == p.resolve().parent for p in (self.path, *self.mirrors)):
             raise ValueError("separate registry storage required")
         with self._history() as rows:
-            pin = self._active(rows, key)
+            pin = self._channel_pin(rows, key)
             channel.serve(reader, writer, key, path, self.identity, binding=self.receipt, checkpoint=pin)
 
     def call(self, reader, writer, key, *request):
         if request[1] != self.identity:
             raise ValueError("foreign custodian")
         with self._history(write=True) as rows:
-            pin = self._active(rows, key)
+            pin = self._channel_pin(rows, key)
             reply, successor = channel.call(reader, writer, key, pin, *request, binding=self.receipt)
             if successor != pin:
                 if request[0] not in ("prepare", "confirm") or any(r[3] == successor for r in rows):
