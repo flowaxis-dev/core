@@ -1,5 +1,5 @@
 """Operator-owned channel history. The custodian receives read-only access."""
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from hashlib import sha384
 import json
@@ -274,6 +274,10 @@ class Registry:
 
     def replace_mirror(self, slot, fresh_path):
         """Explicitly fence one failed slot. Never open or overwrite its previous file."""
+        with getattr(self.export_trust, "session", nullcontext)():
+            return self._replace_mirror(slot, fresh_path)
+
+    def _replace_mirror(self, slot, fresh_path):
         if slot not in _SLOTS[1:] or len(self.mirrors) != 2:
             raise ValueError("specify east or west")
         index, survivor = (0, "west") if slot == "east" else (1, "east")
@@ -295,6 +299,11 @@ class Registry:
 
     @contextmanager
     def _history(self, write=False, *, replacing=None):
+        with getattr(self.export_trust, "session", nullcontext)(), self._transaction(write, replacing) as rows:
+            yield rows
+
+    @contextmanager
+    def _transaction(self, write, replacing):
         paths = _paths(self.path, self.mirrors)
         slots = _SLOTS if self.mirrors else (None,)
         with _open(paths, self.identity, slots, write, replacing=replacing) as (db, schemas, rows):

@@ -128,6 +128,9 @@ class ManagedTrust(ExportTrust):
             for schema in ("main", "peer"):
                 db.execute(f"INSERT INTO {schema}.routes VALUES(?,?,?)", (version+1, *names))
 
+    def _checkpoint(self, db, *, advance=False):
+        control_recovery.checkpoint(db, self._seal(self.base), self.root, advance=advance)
+
     @contextmanager
     def _live(self, write=False):
         if self.protected:
@@ -137,11 +140,11 @@ class ManagedTrust(ExportTrust):
             if self.protected != salt.startswith("managed-v2/"):
                 raise ValueError("wrong supervisor profile")
             if self.protected:
-                control_recovery.checkpoint(state[0], self._seal(self.base), self.root)
+                self._checkpoint(state[0])
             self._work(state[0], state[1])
             yield state
             if self.protected:
-                control_recovery.checkpoint(state[0], self._seal(self.base), self.root, advance=True)
+                self._checkpoint(state[0], advance=True)
 
     def ready(self, owner):
         with self._live() as (_, policy, _, receipt, _, pending):

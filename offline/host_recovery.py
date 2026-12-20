@@ -32,6 +32,10 @@ def start(base, identity, key, checkpoint, escrow, journals):
     base.mkdir()
     (base / "anchor").mkdir()
     (base / "anchor" / "restart.db").touch(exist_ok=False)
+    return _provision(base, identity, key, checkpoint, escrow, journals)
+
+
+def _provision(base, identity, key, checkpoint, escrow, journals):
     host = base / "host"
     host.mkdir()
     primary, *mirrors = _paths(host, create=True)
@@ -86,7 +90,7 @@ def _install(host, trust, escrow, journals):
         intent = _rebuild_intent(owner, rows)
         if pending and pending != [(seq+1, intent)]:
             # Complete a signed local change first. External operations stay blocked.
-            _RetainedTrust.resume(trust.base, owner, journals)
+            type(trust).resume(trust.base, owner, journals)
             with owner._history() as current:
                 intent = _rebuild_intent(owner, current)
         trust.reserve(owner, intent)
@@ -106,7 +110,7 @@ def _restart(host, trust, escrow, journals):
         if retry:
             with owner._history(write=True) as current:
                 current.append(registry._rebuild_row(current))
-    _RetainedTrust.resume(trust.base, owner, journals)
+    type(trust).resume(trust.base, owner, journals)
     return owner
 
 

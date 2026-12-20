@@ -28,14 +28,19 @@ def _digest(root, history, routes):
     return sha384(json.dumps([root, history, routes], separators=(",", ":")).encode()).hexdigest()
 
 
-def create(path, root, db):
+def create(path, root, db, *, saved=None):
     path.touch(exist_ok=False)
     with closing(sqlite3.connect(path)) as seal, seal:
         seal.execute("BEGIN IMMEDIATE")
         seal.execute("CREATE TABLE checkpoints(id INTEGER PRIMARY KEY, root TEXT, digest TEXT)")
         append_only(seal, "checkpoints", "id")
         routes_table(seal)
-        seal.execute("INSERT INTO checkpoints VALUES(1,?,?)", (root, _digest(root, _history(db, "main"), [])))
+        if saved is None:
+            seal.execute("INSERT INTO checkpoints VALUES(1,?,?)", (root, _digest(root, _history(db, "main"), [])))
+        else:
+            checkpoints, routes = saved
+            seal.executemany("INSERT INTO checkpoints VALUES(?,?,?)", checkpoints)
+            seal.executemany("INSERT INTO routes VALUES(?,?,?)", routes)
 
 
 def _open(path, mode):

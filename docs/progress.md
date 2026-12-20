@@ -166,3 +166,7 @@ New managed enrollments bind the complete confirmed and pending histories and ac
 ## Independent root retention and automatic operator recovery
 
 The retained profile keeps the root outside the operator host and its archive vault. On restart the supervisor reconstructs a missing registry and both mirrors from verified signed history, reserves a rebuild and resumes interrupted publication. Eleven regression cases exercise loss, concurrent restart, interruption, stale backups, missing proof and policy mismatch. The private offline drill preserved revocation through two consecutive operator losses and a further restart. Physical separation, independent writer fencing and recovery after loss of the retained domains remain outside this simulation.
+
+## Session fencing and trust domain restoration
+
+The fenced profile serializes takeovers against active sessions and rejects old writers even at the same receipt. The independent supervisor records confirmed history, reservations and routes in the same transaction as the vault and anchor. A new session can restore both domains alongside the operator. Nine regression cases include interrupted installation, live takeover, simultaneous loss during revocation, stale backups and missing supervisor state. Legacy fixtures retain their original restart contracts. Independent physical storage and loss of the supervisor itself remain unqualified.

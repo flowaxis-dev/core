@@ -13,6 +13,8 @@ from offline import intent_custody as custody
 
 
 class HostRecoveryTests(unittest.TestCase):
+    backend = recovery
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -29,11 +31,11 @@ class HostRecoveryTests(unittest.TestCase):
         for path in stores:
             custody.provision(path, identity, self.escrow.enrollment)
         self.journals = lambda: tuple(map(custody.read, stores))
-        self.owner = recovery.start(self.base, identity, secrets.token_bytes(32),
+        self.owner = self.backend.start(self.base, identity, secrets.token_bytes(32),
                                     secrets.token_hex(48), self.escrow, self.journals)
 
     def resume(self):
-        return recovery.resume(self.base, self.escrow, self.journals)
+        return self.backend.resume(self.base, self.escrow, self.journals)
 
     def lose(self):
         self.host.rename(self.base.parent / "retired")
