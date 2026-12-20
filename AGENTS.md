@@ -48,3 +48,5 @@ For archive migration keep all original bytes, rebuild coverage from review and 
 For witnessed references pin enrollment and the latest witness checkpoint outside the archive. Never fall back to the legacy receipt on error. Require an independently signed checkpoint for each version, separate guardian keys and a fresh successor. Never reissue under closed test identities.
 
 For witness and reference guardian changes, allow one fresh successor per archive version. Require all unaffected roles and successor acceptance, plus outgoing approval for planned changes. Stop on multiple unavailable roles or an unconfirmed prior witness tip. Do not change policy guardians implicitly.
+
+For simultaneous custody losses, keep issuance suspended. Use offline.reconciliation only with two independently pinned keepers, the original signed history and the separately retained deposit digest. Never turn an incident report into a new enrollment, checkpoint or deployment approval.

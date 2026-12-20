@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from offline.archive import attest, inspect_history, pack, load_trust
 from offline.escrow import Final, DOMAIN as FINAL_DOMAIN
-from offline import references
+from offline import reconciliation, references
 from offline.renewal import Seal, replay, review
 from offline.timestamp import TimeRequest, _verify_at, request_stamp, verify_stamp
 from offline.witness import key_id
@@ -32,7 +32,7 @@ class HistoryTests(unittest.TestCase):
         response = stamp(path, clock.query)
         cls.token = stamp(path, request_stamp(cls.record.message()))
         keys = {}
-        for name in "abcdefghijk":
+        for name in "abcdefghijklm":
             subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test",
                             "-f", str(path / name)], check=True)
             keys[name] = (path / (name + ".pub")).read_text()
@@ -224,6 +224,16 @@ class HistoryTests(unittest.TestCase):
             updated = [records[0], (msg, sign_message(msg, self.path / "k", references.DOMAIN))]
             self.assertEqual(current, inspect(records=updated, custody=custody, expected_receipt=tip))
             self.assertRaises(ValueError, inspect, custody=custody, expected_receipt=tip)
+        history = dict(trust=self.control, policy_head=head, operator=self.operator, custody=custody,
+                       expected_receipt=tip, roots=roots, seals=seals, records=updated,
+                       keepers=(keys["l"], keys["m"]))
+        body = reconciliation.deposit(self.data, self.approvals, **history)
+        copies = [(body, sign_message(body, self.path / k, reconciliation.DOMAIN)) for k in "lm"]
+        report = reconciliation.reconcile(self.data, self.approvals, **history, copies=copies,
+                                           expected_deposit=references.receipt(body),
+                                           unavailable=("witness", "operator"))
+        self.assertEqual(report.unavailable, (("operator", key_id(keys["k"])), ("witness", key_id(keys["j"]))))
+        self.assertEqual(report.archive_head, current.head)
         self.assertRaises(ValueError, inspect, records=updated)
         self.assertRaises(ValueError, inspect, records=updated, custody=custody, expected_receipt=prior)
         self.assertRaises(ValueError, inspect, expected_receipt=tip)

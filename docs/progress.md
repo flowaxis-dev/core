@@ -84,3 +84,7 @@ Planned handover and emergency recovery use separate authorization rules. Witnes
 ## Witness and reference guardian succession
 
 The custody verifier replays planned changes, loss and compromise for the witness and either guardian. New keys are effective on the signed version. Exercises include successor checkpoints, authorization with updated guardians, retired keys and missing votes. The original operator-only and witnessed formats remain readable. This profile does not replace the separate review-policy guardians.
+
+## Concurrent custody losses
+
+Two separate keepers can replay witnessed history and sign identical deposits. Read-only reconciliation checks the current enrollment, expected witness tip and deposit digest and identifies affected role fingerprints. Tests cover all eleven combinations of two or more unavailable roles and conflicting, stale, missing or duplicated proofs. No automated re-enrollment or external service is involved.

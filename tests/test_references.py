@@ -1,10 +1,15 @@
+from base64 import b64encode
 from dataclasses import replace
+from itertools import combinations
+import json
+from types import SimpleNamespace
+from unittest.mock import patch
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 
-from offline import references as refs
+from offline import reconciliation, references as refs
 from offline.witness import key_id
 from tools.signed_evidence import sign_message
 
@@ -133,3 +138,47 @@ class OperatorTests(unittest.TestCase):
                     (replace(change, approvals=(sign_message(mandate, self.path/"left", refs.HANDOVER),
                                                 votes[1])), proof)):
             self.assertRaises(ValueError, self.replay, [first, second, old], refs.receipt(body), records)
+
+    def incident(self):
+        # Keep the role and copy checks isolated. test_archive exercises complete replay.
+        archive = SimpleNamespace(version=2, head="c"*96, coverage="d"*96)
+        mock = patch("offline.reconciliation.inspect_references", return_value=archive)
+        mock.start()
+        self.addCleanup(mock.stop)
+        policy = json.dumps(dict(custodians={})).encode()
+        data = json.dumps([b64encode(policy).decode()]).encode()
+        trust = dict(identity=self.scope[0], reviewers={}, revoked=set())
+        args = dict(data=data, approvals=(), trust=trust, policy_head=self.scope[1], operator=self.original,
+                    custody=self.custody, expected_receipt=self.tip, roots=(), seals=(), records=self.records,
+                    keepers=(self.keys["spare"], self.keys["backup"]))
+        body = reconciliation.deposit(**args)
+        copies = [(body, sign_message(body, self.path / k, reconciliation.DOMAIN)) for k in ("spare", "backup")]
+        return dict(args, copies=copies, expected_deposit=refs.receipt(body), unavailable=("operator", "witness"))
+
+    def test_loss_combinations_remain_frozen(self):
+        args = self.incident()
+        for count in (2, 3, 4):
+            for roles in combinations(reconciliation.SEATS, count):
+                result = reconciliation.reconcile(**dict(args, unavailable=roles))
+                self.assertIsInstance(result, reconciliation.FrozenHistory)
+                self.assertEqual(tuple(role for role, _ in result.unavailable), roles)
+        for roles in ((), ("operator",), ("operator", "operator"), ("operator", "other")):
+            self.assertRaises(ValueError, reconciliation.reconcile, **dict(args, unavailable=roles))
+
+    def test_missing_divergent_or_stale_deposits(self):
+        args = self.incident()
+        a, b = args["copies"]
+        other = b"other"
+        signed = sign_message(other, self.path / "backup", reconciliation.DOMAIN)
+        for copies in ([], [a], [a, b, a], [b, a], [a, a], [a, (other, signed)]):
+            self.assertRaises(ValueError, reconciliation.reconcile, **dict(args, copies=copies))
+        self.assertRaises(ValueError, reconciliation.reconcile, **dict(args, expected_deposit="0"*96))
+
+    def test_keeper_separation(self):
+        args = self.incident()
+        for name in ("original", "next", "left", "right", "witness", "backup"):
+            keepers = (self.keys[name], self.keys["backup"])
+            with self.assertRaisesRegex(ValueError, "independent keepers"):
+                reconciliation.reconcile(**dict(args, keepers=keepers))
+        args["trust"]["revoked"].add(key_id(self.keys["backup"]))
+        self.assertRaises(ValueError, reconciliation.reconcile, **args)
