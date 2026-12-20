@@ -79,6 +79,17 @@ class RevisionTests(unittest.TestCase):
         self.run["head_sha"] = self.release
         self.assertRaises(ValueError, self.previous)
 
+    def test_missing_origin_never_selects_an_intermediate_build(self):
+        before = "8"*40
+        event = dict(self.event, before=before)
+        replies = self.replies.copy()
+        replies[2] = before
+        replies += [self.feature] + self.replies + [self.feature]
+        with (patch.object(promotion, "git", side_effect=replies),
+              patch.object(promotion, "api", return_value=dict(total_count=0, workflow_runs=[])) as api):
+            self.assertRaisesRegex(ValueError, "missing independent Feature", promotion.previous, event, self.env)
+            api.assert_called_once_with(f"runs?event=pull_request&head_sha={self.feature}&per_page=100")
+
     def test_reject_same_or_retried_producer(self):
         self.run["id"] = 12
         self.assertRaises(ValueError, self.previous)

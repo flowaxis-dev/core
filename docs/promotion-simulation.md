@@ -8,6 +8,8 @@ On an internal release PR synchronize event, the independent Lambda ZIP handoff 
 
 The receiver finds the origin in Git history and checks the historical candidate's two parents and tree. The origin must equal or precede the event's before SHA. A later documentation or test cycle keeps the same producer and artifact IDs, even if a newer build has the same digest. Changing an input, including reverting it, starts a new qualification. Promotion requires a later update with stable inputs. The previous head must be an ancestor of the new head. The Lambda example including infra, tools, contracts, integration, dependency lock and build workflow inputs must match. Main must have the expected parents and exactly the Release tree. Any divergence requires new qualification.
 
+The hosted window ends at the earlier of artifact expiry and seven days from producer creation. Reuse never resets the clock. A missing producer at the input commit (for example, a multi-commit push tested only at its tip) blocks promotion. The receiver never searches newer builds for a replacement. This scope covers successive updates of one internal PR with an unchanged base.
+
 The prior ZIP is downloaded by its original run and artifact IDs to a separate directory. The current checks still build their own regression fixture. Its digest must agree, but its artifact cannot substitute for the prior ZIP. Only the prior file reaches this promotion. With HOM enabled the model promotes the verified HOM bytes. Otherwise Main uses that file directly. Readback checks the simulated publisher and the tag points only to the candidate in memory. A missing prior artifact, ambiguous or expired evidence, and retries all block this path. No rebuild fallback exists.
 
 ## Release
