@@ -30,15 +30,19 @@ _ACTIVATIONS = ("activate-keeper-0", "activate-keeper-1")
 
 _RENEWALS = ("renew-keeper-0/", "renew-keeper-1/")
 _DUAL = "recover-keepers/"
+_NOMINATE = "nominate-authority/"
+_ROTATE = "rotate-authority/"
+_EMERGENCY = "recover-authority/"
+_AUTHORITY = (_NOMINATE, _ROTATE, _EMERGENCY)
 
 
 def _keeper_event(event):
-    return event in _ACTIVATIONS or event.startswith(_RENEWALS + (_DUAL,))
+    return event in _ACTIVATIONS or event.startswith(_RENEWALS + _AUTHORITY + (_DUAL,))
 
 
 def _revoked(rows):
     for _, event, _, _ in reversed(rows):
-        if event.startswith(_DUAL):
+        if event.startswith((_DUAL, _EMERGENCY)):
             return True
         if event not in _REPLACEMENTS and not _keeper_event(event):
             return event == "revoke"
@@ -344,6 +348,18 @@ class Registry:
     def renew_reserve(self, slot, public, acceptance, journals):
         from offline.intent_custody import renewal_event
         self._keeper_change(renewal_event(slot, public, acceptance), journals)
+
+    def nominate_authority(self, public, approval, acceptance, journals):
+        from offline.intent_custody import authority_event
+        self._keeper_change(authority_event(_NOMINATE, public, approval, acceptance), journals)
+
+    def rotate_authority(self, public, approval, acceptance, journals):
+        from offline.intent_custody import authority_event
+        self._keeper_change(authority_event(_ROTATE, public, approval, acceptance), journals)
+
+    def recover_authority(self, acceptance, journals):
+        from base64 import b64encode
+        self._keeper_change(_EMERGENCY + b64encode(acceptance).decode(), journals)
 
     def recover_keepers(self, approval, journals):
         from base64 import b64encode

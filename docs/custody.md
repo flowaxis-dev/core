@@ -372,3 +372,19 @@ All approvals use offline.intent_custody.authorization and AUTH_DOMAIN. The sign
 4. Keep old endpoints fenced. Use explicit owner.recover with a fresh channel key and retain the resulting receipt before rebinding. An interrupted renewal or joint activation may use reconcile_deposits only under the same independent intent and prefix conditions as other local changes. A lost acknowledgement after commit requires receipt recovery.
 
 The authority authorizes a specific transition. It cannot recreate lost histories. External controls must protect receipt freshness, independent signing policy and the retirement of old workers.
+
+## Emergency authority succession (escrow-v3)
+
+Keep the original enrollment on every reopen. The current authority comes from the verified history. Fence retired signers and require both active keepers for every change. Sign authorization(identity, receipt, action, (current_public, candidate_public)) under AUTH_DOMAIN after independently checking the action, identity, committed receipt and ordered key fingerprints.
+
+- Planned rotation uses action rotate-authority. Call owner.rotate_authority(public, approval, acceptance, journals) with the outgoing and incoming signatures. This clears any existing emergency nomination and preserves the current channel status.
+- While the authority is available, use action nominate-authority with both signatures and owner.nominate_authority(public, approval, acceptance, journals). Only the latest nomination applies. A nominee has no joint recovery authority yet. Use distinct fresh keys for every nomination and planned rotation.
+- After loss, isolate the old signer. The previously nominated successor signs action recover-authority at the current receipt. Call owner.recover_authority(acceptance, journals). The nomination is consumed. Retain the new receipt and exports. The channel remains suspended until explicit recovery with a fresh channel key. Establish a new nomination with a different key.
+
+A nomination signature cannot authorize recovery. Stop if the nominee or either active keeper is unavailable. Never rewrite enrollment to grant a replacement key authority. A pending change requires the original independent intent for reconciliation.
+
+## Recover lost exports
+
+After each successful commit, preserve the committed receipt independently. Call escrow.archive_exports(fresh_path, identity, receipt, journals) in separate custody. The method verifies both complete histories and writes their original bytes to an exclusive new file. Retain the returned SHA-384 digest separately from the archive. Confirm durable storage and readback before enabling traffic. Protect the archives as private operational evidence. File creation alone does not provide immutable retention.
+
+If one or both exports become unavailable, call escrow.recover_exports(path, identity, receipt, digest) with the externally pinned current receipt and matching digest. Both histories must verify. Use this pair with restore_keeper on fresh paths. If signing keys were also lost, follow the corresponding keeper recovery procedure. Never splice records, manufacture missing signatures or substitute an older archive. A missing current archive and incomplete source histories block restoration.

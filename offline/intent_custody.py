@@ -2,7 +2,9 @@
 from base64 import b64decode, b64encode
 from contextlib import closing
 from dataclasses import dataclass
+from hashlib import sha384
 import json
+import os
 import sqlite3
 from typing import Callable
 
@@ -20,6 +22,12 @@ AUTH_DOMAIN = "flowaxis-keeper-authorization-v1"
 def authorization(identity, receipt, action, keys):
     """Independent signers must verify the receipt and ordered public keys first."""
     return json.dumps([identity, receipt, action, list(map(key_id, keys))], separators=(",", ":")).encode()
+
+
+def authority_event(prefix, public, approval, acceptance):
+    key_id(public)
+    return prefix + ":".join((public.split()[1], b64encode(approval).decode(),
+                              b64encode(acceptance).decode()))
 
 
 def renewal_event(slot, public, acceptance):
@@ -125,8 +133,12 @@ class Escrow:
         return "escrow-v1/" + "/".join(ids)
 
     def active(self, rows):
+        return self._roles(rows)[0]
+
+    def _roles(self, rows):
         if rows[0][1] != self.enrollment:
             raise ValueError("wrong intent keepers")
+        authority, nominee = self.authority, None
         active = list(self.keys)
         reserves = list(self.reserves)
         used = set(self.enrollment.split("/")[1:])
@@ -135,6 +147,23 @@ class Escrow:
                 continue
             if not reserves or (event not in registry._ACTIVATIONS and self.authority is None):
                 raise ValueError("unsupported keeper change")
+            if event.startswith(registry._EMERGENCY):
+                if nominee is None:
+                    raise ValueError("no preauthorized authority")
+                authority, nominee = nominee, None
+                continue
+            if event.startswith((registry._NOMINATE, registry._ROTATE)):
+                blob, _, _ = event.split("/", 1)[1].split(":")
+                candidate = "ssh-ed25519 " + blob
+                fingerprint = key_id(candidate)
+                if blob != candidate.split()[1] or fingerprint in used:
+                    raise ValueError("fresh authority required")
+                used.add(fingerprint)
+                if event.startswith(registry._NOMINATE):
+                    nominee = candidate
+                else:
+                    authority, nominee = candidate, None
+                continue
             if event.startswith(registry._RENEWALS):
                 slot = int(event.startswith(registry._RENEWALS[1]))
                 blob, _ = event.split("/", 1)[1].split(":", 1)
@@ -152,14 +181,26 @@ class Escrow:
                 if reserves[slot] is None:
                     raise ValueError("missing standby")
                 active[slot], reserves[slot] = reserves[slot], None
-        return tuple(active)
+        return tuple(active), authority
 
     def signers(self, identity, rows):
         # The preceding rows are pinned by the receipt or verified one by one during replay.
-        keys = self.active(rows)
+        keys, authority = self._roles(rows)
         event = rows[-1][1]
-        if event.startswith(registry._DUAL):
-            public = self.authority
+        if event.startswith(registry._AUTHORITY):
+            previous = self._roles(rows[:-1])[1]
+            action, payload = event.split("/", 1)
+            if event.startswith(registry._EMERGENCY):
+                public, encoded = authority, payload
+            else:
+                blob, approval, encoded = payload.split(":")
+                public = "ssh-ed25519 " + blob
+                message = authorization(identity, registry._receipt(identity, rows[:-1]),
+                                        action, (previous, public))
+                verify_armor(message, b64decode(approval, validate=True), previous, AUTH_DOMAIN)
+            targets = (previous, public)
+        elif event.startswith(registry._DUAL):
+            public = authority
             action, targets = "recover-both", keys
             encoded = event[len(registry._DUAL):]
         elif event.startswith(registry._RENEWALS):
@@ -231,3 +272,27 @@ class Escrow:
         if successor is None:
             raise ValueError("no pending deposit")
         return successor
+
+    def archive_exports(self, path, identity, receipt, journals):
+        """Write once outside both keeper stores. Pin the returned digest separately."""
+        pair = tuple(tuple((bytes(data), bytes(sig)) for data, sig in journal) for journal in journals)
+        self.reconstruct(identity, receipt, pair)
+        payload = json.dumps([[(data.hex(), sig.hex()) for data, sig in journal]
+                              for journal in pair], separators=(",", ":")).encode()
+        with path.open("xb") as output:
+            output.write(payload)
+            output.flush()
+            os.fsync(output.fileno())
+        return sha384(payload).hexdigest()
+
+    def recover_exports(self, path, identity, receipt, digest):
+        """Recover both original signed exports without any keeper private key."""
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("missing export archive")
+        payload = path.read_bytes()
+        if sha384(payload).hexdigest() != digest:
+            raise ValueError("unexpected export archive")
+        pair = tuple([(bytes.fromhex(data), bytes.fromhex(sig)) for data, sig in journal]
+                     for journal in json.loads(payload))
+        self.reconstruct(identity, receipt, pair)
+        return pair

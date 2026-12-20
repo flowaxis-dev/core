@@ -360,3 +360,98 @@ class IntentCustodyTests(unittest.TestCase):
             self.owner.recover_keepers(b"approval", self.journals())
         with self.assertRaises(ValueError):
             self.owner.renew_reserve(1, self.keys[1], b"accept", self.journals())
+
+    def succession(self, action, i=0, previous=None, signer=None):
+        data = custody.authorization(self.identity, self.owner.receipt, action,
+                                     (previous or self.escrow.authority, self.next_public[i]))
+        return tuple(custody.sign_message(data, key, custody.AUTH_DOMAIN)
+                     for key in (signer or self.authority, self.next_keys[i]))
+
+    def nominate(self):
+        self.owner.nominate_authority(self.next_public[0], *self.succession("nominate-authority"),
+                                      self.journals())
+
+    def test_rotation_retires_old_authority_and_clears_nominee(self):
+        self.emergency()
+        self.nominate()
+        self.owner.rotate_authority(self.next_public[1], *self.succession("rotate-authority", 1),
+                                    self.journals())
+        self.assertEqual(self.owner.checkpoint(), self.pin)
+        with self.assertRaisesRegex(ValueError, "preauthorized"):
+            self.owner.recover_authority(self.succession("recover-authority")[1], self.journals())
+        self.stage_pair(self.standbys, "restore")
+        with self.assertRaisesRegex(ValueError, "signature"):
+            self.owner.recover_keepers(self.approve(self.escrow.reserves), self.journals())
+        self.owner.recover_keepers(self.approve(self.escrow.reserves, self.next_keys[1]), self.journals())
+        with self.assertRaisesRegex(ValueError, "inactive"):
+            self.owner.checkpoint()
+
+    def test_emergency_authority_requires_current_nominee_and_suspends(self):
+        self.emergency()
+        stale = self.succession("recover-authority")[1]
+        with self.assertRaisesRegex(ValueError, "preauthorized"):
+            self.owner.recover_authority(stale, self.journals())
+        self.nominate()
+        for invalid in (stale, self.succession("recover-authority", 1)[1],
+                        self.succession("rotate-authority")[1]):
+            with self.assertRaisesRegex(ValueError, "signature"):
+                self.owner.recover_authority(invalid, self.journals())
+        acceptance = self.succession("recover-authority")[1]
+        intent = self.interrupt(lambda: self.owner.recover_authority(acceptance, self.journals()), 0)
+        self.owner.reconcile_deposits(self.journals(), intent)
+        with self.assertRaisesRegex(ValueError, "inactive"):
+            self.owner.checkpoint()
+        with self.assertRaises(ValueError):
+            self.owner.recover_authority(acceptance, self.journals())
+        self.stage_pair(self.standbys, "after")
+        self.owner.recover_keepers(self.approve(self.escrow.reserves, self.next_keys[0]), self.journals())
+
+    def test_authority_change_requires_both_signatures_and_fresh_key(self):
+        self.emergency()
+        approval, acceptance = self.succession("rotate-authority")
+        before = self.journals()
+        for bad in ((approval, approval), (acceptance, acceptance), (acceptance, approval)):
+            with self.assertRaisesRegex(ValueError, "signature"):
+                self.owner.rotate_authority(self.next_public[0], *bad, before)
+        for old in (*self.keys, *self.escrow.reserves, self.escrow.authority):
+            with self.assertRaisesRegex(ValueError, "fresh authority"):
+                self.owner.nominate_authority(old, approval, acceptance, before)
+        self.assertEqual(before, self.journals())
+        self.nominate()
+        with self.assertRaisesRegex(ValueError, "fresh authority"):
+            self.owner.rotate_authority(self.next_public[0], approval, acceptance, self.journals())
+
+    def test_archived_exports_replace_both_lost_journals_after_rotation(self):
+        self.emergency()
+        self.owner.rotate_authority(self.next_public[0], *self.succession("rotate-authority"), self.journals())
+        archive = self.root / "archive"
+        receipt = self.owner.receipt
+        original = self.journals()
+        digest = self.escrow.archive_exports(archive, self.identity, receipt, original)
+        self.stores = self.paths("replacement", 2)
+        self.private = self.standbys
+        pair = self.escrow.recover_exports(archive, self.identity, receipt, digest)
+        self.assertEqual(pair, original)
+        for i, target in enumerate(self.stores):
+            self.escrow.restore_keeper(target, i, self.identity, receipt, pair)
+        self.owner.recover_keepers(self.approve(self.escrow.reserves, self.next_keys[0]), self.journals())
+        with self.assertRaisesRegex(ValueError, "inactive"):
+            self.owner.checkpoint()
+
+    def test_export_archive_rejects_rollback_corruption_and_partial_evidence(self):
+        archive = self.root / "archive"
+        args = (archive, self.identity, self.previous)
+        with self.assertRaises(ValueError):
+            self.escrow.archive_exports(*args, self.journals()[:1])
+        self.assertFalse(archive.exists())
+        digest = self.escrow.archive_exports(*args, self.journals())
+        with self.assertRaises(FileExistsError):
+            self.escrow.archive_exports(*args, self.journals())
+        self.owner.revoke()
+        with self.assertRaises(ValueError):
+            self.escrow.recover_exports(archive, self.identity, self.owner.receipt, digest)
+        with self.assertRaises(ValueError):
+            self.escrow.recover_exports(archive, secrets.token_hex(32), self.previous, digest)
+        archive.write_bytes(archive.read_bytes()[:-1])
+        with self.assertRaisesRegex(ValueError, "unexpected export"):
+            self.escrow.recover_exports(*args, digest)

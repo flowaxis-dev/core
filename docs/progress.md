@@ -138,3 +138,9 @@ The optional escrow-v2 enrollment commits two ordered standby keys alongside the
 ## Standby replenishment and simultaneous intent keeper loss
 
 The optional escrow-v3 enrollment adds a distinct recovery authority to the original pair and their two standbys. Both active keepers confirm each renewal after the incoming standby accepts the spent slot. Joint recovery consumes both current standbys and suspends the channel. Each approval binds the identity, committed predecessor and ordered successors. Historical verification replays the changes from enrollment. Tests cover two recovery cycles, interrupted activation and renewal, stale or foreign approvals, historical key reuse, legacy profiles and full registry reconstruction. A separate authority succession procedure and recovery with incomplete exports remain open.
+
+## Authority succession and lost keeper exports
+
+The escrow-v3 history can now record a planned handover or a separately nominated emergency successor. The current authority and candidate sign nomination and planned rotation. Emergency recovery requires a new signature from the nominee, consumes that nomination and suspends the channel. Both active keepers sign each transition. Replaying the history selects the correct authority for subsequent joint keeper recovery.
+
+A detached archive preserves the exact signed pair without private keys. Recovery checks a separately held digest, both signature chains and the external current receipt. Tests cover partial activation, stale acceptance, retired authority rejection, missing exports, corruption and rollback. Simultaneous loss of signing roles and loss of all copies of a signed entry still require suspension.
