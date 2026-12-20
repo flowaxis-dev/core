@@ -58,3 +58,5 @@ For new drills retain the Ledger identity and supervisor database separately fro
 Use offline.transfer for new independent custody drills. Pin the custodian identity and private channel before local provisioning. Keep the custodian database outside the writer. Reconcile lost confirmations against the exact committed receipt. Never clear an unmatched reservation, adopt restored pins or fall back to local-only mode.
 
 Reconcile only exact pending receipts with the original signed inputs. Preserve enrollment nonces with their reservations. Keep nonce and reserved requests read-only. Never synthesize a lost nonce or accept a confirmed reservation as pending.
+
+For custodian recovery use only a fresh path, a pinned identity and an independently retained latest snapshot digest. Keep snapshots private. Use offline.custody_channel with a dedicated ephemeral test key and fresh pipes. Never send bootstrap, backup, restore or keys over the data channel. No fallback after authentication failure.

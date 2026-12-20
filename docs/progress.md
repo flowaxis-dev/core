@@ -108,3 +108,7 @@ The independent profile reserves a receipt before local commit and confirms it a
 ## Outstanding reservations
 
 An explicit recovery path reconstructs bootstrap, enrollment or simulated probe state and compares its receipt with the isolated custodian before committing. Tests cover interrupted preparation, changed evidence, missing or substituted nonces, replay of confirmed receipts, concurrent completion and restoration of all three local files. The channel now forwards a sixth field on enrollment preparation. Older confirmed histories remain readable. Recovery of the custodian itself and independent administration remain open.
+
+## Custodian recovery and authenticated pipes
+
+Logical snapshots preserve the exact ordered reservations, confirmations and enrollment nonces under a separately retained SHA-384 checkpoint. A new private pipe profile authenticates both directions with a dedicated shared key and fresh challenges. Tests exercise restoration of a pending operation, live rollback, conflicting snapshots, invalid histories, replay, response tampering and lost acknowledgements. Shared-host rehearsal cannot establish independent administration. Key rotation and protection of the external checkpoint remain open.
