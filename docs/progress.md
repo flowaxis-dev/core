@@ -124,3 +124,5 @@ A mirrored channel registry checks two role-bound copies on each operation. Test
 ## Mirror replacement and joint loss
 
 The operator can replace either fenced mirror from the primary and surviving mirror under a current receipt. Activation appends a role-specific event without changing the channel key, revocation or custodian checkpoint. Tests cover missing and corrupt files, a concurrent writer, stale evidence and sequential replacement during pending enrollment. Joint loss recovery requires two agreeing mirrors, an independent predecessor and the exact intent retained before the last commit. A failed retention callback prevents the registry append. The rehearsal assumes trusted retention and an operator who fences retired files.
+
+Mirror history copy and activation now commit together. Failure during intent retention leaves the new file without usable history. The supervisor must fence the previous slot, preserve the interrupted file and use a fresh path for a verified retry.

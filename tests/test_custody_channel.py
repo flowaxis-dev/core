@@ -456,10 +456,10 @@ class CustodianTests(unittest.TestCase):
         writer = Registry(owner.path, self.identity, owner.receipt, owner.mirrors)
         original = Registry._history
 
-        def race(candidate, write=False):
+        def race(candidate, write=False, **kwargs):
             if write and candidate.mirrors != owner.mirrors:
                 writer.revoke()
-            return original(candidate, write)
+            return original(candidate, write, **kwargs)
 
         with patch.object(channel_registry.Registry, "_history", race):
             self.assertRaises(ValueError, owner.replace_mirror, "east", owner.mirrors[0].with_suffix(".new"))
@@ -477,3 +477,18 @@ class CustodianTests(unittest.TestCase):
         self.assertEqual(restored.receipt, owner.receipt)
         self.assertRaises(ValueError, restored.checkpoint)
         self.assertRaises(ValueError, restored.recover, self.key)
+
+    def test_interrupted_replacement_never_exposes_a_usable_history(self):
+        owner = self.mirrored()
+        target = owner.mirrors[0].with_suffix(".staged")
+        before = owner.receipt
+        def fail(_):
+            raise OSError("activation interrupted")
+
+        owner.retain_intent = fail
+        self.assertRaises(OSError, owner.replace_mirror, "east", target)
+        with closing(sqlite3.connect(target)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM history").fetchone(), (0,))
+        staged = Registry(owner.path, self.identity, before, (target, owner.mirrors[1]))
+        self.assertRaises(ValueError, staged.checkpoint)
+        self.assertEqual(owner.checkpoint(), self.pin)

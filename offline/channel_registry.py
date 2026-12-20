@@ -81,7 +81,7 @@ def _initialize(path, identity, slot):
 
 
 @contextmanager
-def _open(paths, identity, slots, write=False):
+def _open(paths, identity, slots, write=False, *, replacing=None):
     mode = "rw" if write else "ro"
     if any(p.is_symlink() or not p.is_file() for p in paths):
         raise ValueError("missing channel registry or mirror")
@@ -104,6 +104,12 @@ def _open(paths, identity, slots, write=False):
                     f"SELECT identity,slot FROM {schema}.binding").fetchall() != [(identity, slot)]):
                 raise ValueError("wrong registry profile or mirror")
             rows = db.execute(f"SELECT seq,event,fingerprint,checkpoint FROM {schema}.history ORDER BY seq").fetchall()
+            if replacing is not None and slot == replacing:
+                if not write or rows or not history:
+                    raise ValueError("empty replacement slot required")
+                # Copy and activate under one transaction. A crash cannot expose a usable prefix.
+                db.executemany(f"INSERT INTO {schema}.history VALUES (?,?,?,?)", history)
+                continue
             if history is not None and rows != history:
                 raise ValueError("registry mirrors diverge")
             history = rows
@@ -198,18 +204,17 @@ class Registry:
         with _open(sources, self.identity, ("operator", survivor)) as (_, _, rows):
             if not rows or _receipt(self.identity, rows) != self.receipt:
                 raise ValueError("stale replacement sources")
-            _copy_history(fresh_path, self.identity, slot, rows)
+        _initialize(fresh_path, self.identity, slot)
         replacement = Registry(self.path, self.identity, self.receipt, tuple(targets), self.retain_intent)
-        # Recheck the staged copy and both survivors under the same write lock.
-        with replacement._history(write=True) as rows:
+        with replacement._history(write=True, replacing=slot) as rows:
             rows.append((len(rows)+1, "replace-"+slot, *rows[-1][2:]))
         return replacement
 
     @contextmanager
-    def _history(self, write=False):
+    def _history(self, write=False, *, replacing=None):
         paths = _paths(self.path, self.mirrors)
         slots = _SLOTS if self.mirrors else (None,)
-        with _open(paths, self.identity, slots, write) as (db, schemas, rows):
+        with _open(paths, self.identity, slots, write, replacing=replacing) as (db, schemas, rows):
             if not rows or self.receipt != _receipt(self.identity, rows):
                 raise ValueError("stale or foreign channel registry")
             count = len(rows)

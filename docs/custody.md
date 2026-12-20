@@ -309,7 +309,7 @@ The mirrored profile detects a coordinated restore of the custodian, operator, r
 
 1. Stop the old workers, preserve the old files and journals, and identify the lost or corrupt role from trusted inventory. Do not infer a failed role from disagreement. Retain the current operator receipt outside the backup set.
 2. Call registry.replace_mirror(slot, fresh_path) with east or west. The old path for that role is excluded from the source set. The primary and surviving mirror must agree in full and match the current receipt. Keep the target in a separate directory from both survivors.
-3. The operator builds the new file, then rechecks all three histories under the activation write lock. A concurrent change blocks activation. Successful activation appends replace-east or replace-west to all three histories. The new receipt fences the old file set. The custodian checkpoint, active key and suspended state are unchanged.
+3. The operator creates an empty schema, then rechecks both survivors under the activation write lock. Copying history and appending the activation event share one transaction. A concurrent change blocks activation. Successful activation appends replace-east or replace-west to all three histories. The new receipt fences the old file set. The custodian checkpoint, active key and suspended state are unchanged.
 4. Persist the returned registry receipt and ordered paths independently before switching both channel endpoints. A failed attempt can leave a staged file. Preserve it and investigate before attempting a fresh target. Never activate a staged file merely because it exists.
 
 ## Simultaneous loss of primary and latest operator receipt
