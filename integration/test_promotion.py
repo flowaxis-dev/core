@@ -1,6 +1,5 @@
 """Synthetic merge events. Build the public Lambda fixture only in the selected phase."""
 from dataclasses import replace
-from hashlib import sha256
 from pathlib import Path
 import subprocess
 import tempfile
@@ -12,6 +11,8 @@ from lambda_mock import MockLambda
 from package_go import phase
 from package_python import package
 from plan_mock import MockState
+from tools.feature import prepare
+from tools.provenance import fingerprint
 from tools.promotion_mock import Merge, Promotion, ROLES
 from tools.validate_pipeline import validate
 
@@ -23,6 +24,7 @@ class Scenario(unittest.TestCase):
 
     def setUp(self):
         self.off = (self.root / "pipeline.yaml").read_bytes()
+        self.source = prepare(self.root, "feature/example")
         self.config = validate(self.off)
         self.config["aws"]["hom"] = {
             "enabled": True, "account": "111111111111", "region": "us-east-1",
@@ -39,7 +41,7 @@ class Scenario(unittest.TestCase):
         self.build = Mock(side_effect=self.package)
         tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-        locks = sha256((self.root / ("app/go.sum" if self.config["runtime"]["language"] == "go" else "infra/main.tf")).read_bytes()).hexdigest()
+        locks = fingerprint(self.source['locks'])
         self.release = Merge("feature/example", "release/1.2.3", "a" * 40, "b" * 40, tree, locks,
                              "core@" + revision, True, False, True, "success")
         self.main = replace(self.release, source=self.release.target, target="main",
@@ -50,8 +52,8 @@ class Scenario(unittest.TestCase):
         if self.config["runtime"]["language"] == "python":
             package(self.root / "app", path)
             return path
-        phase(self.root / "app", "test", self.config["test"], self.workspace / f"{env}.jsonl")
-        phase(self.root / "app", "build", self.config["build"], path)
+        phase(self.root / self.source["test"]["working-directory"], "test", self.source["test"], self.workspace / f"{env}.jsonl")
+        phase(self.root / self.source["build"]["working-directory"], "build", self.source["build"], path)
         return path
 
     def start(self, raw=None):
@@ -72,7 +74,8 @@ class ReleaseTests(Scenario):
         self.assertFalse(self.flow.serial)
 
     def test_seed_unmerged_fork_and_bad_source(self):
-        for change in (dict(created=True), dict(merged=False), dict(same_repository=False),
+        for change in (dict(created=0), dict(merged="false"), dict(same_repository=1),
+                       dict(created=True), dict(merged=False), dict(same_repository=False),
                        dict(checks="cancelled"), dict(source="main"), dict(target="release/01.2.3")):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.flow.release(replace(self.release, **change), self.on, self.build, self.approve, 1)
@@ -126,6 +129,7 @@ class MainTests(Scenario):
         self.start(self.off)
         original = self.main
         for change in (dict(source="feature/api"), dict(target="dev/api"), dict(merged=False),
+                       dict(created=0), dict(merged="false"), dict(same_repository=1),
                        dict(created=True), dict(same_repository=False), dict(head="c" * 40),
                        dict(tree="d" * 40), dict(executor="other"), dict(locks="changed"),
                        dict(checks="skipped")):

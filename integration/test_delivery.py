@@ -11,6 +11,8 @@ from identity_mock import Caller, Claims, MockOIDC
 from lambda_mock import Binding, MockLambda, MockPublisher
 from plan_mock import Context, MockState
 from tools.delivery_mock import Delivery
+from tools.feature import prepare
+from tools.provenance import fingerprint
 from tools.promotion_mock import Merge, Promotion
 
 ROOT = Path(__file__).resolve().parents[1] / "examples/aws-lambda"
@@ -36,7 +38,7 @@ class DeliveryTests(unittest.TestCase):
         caller = Caller("42", "refs/heads/main", "prod", "core@fixture", f"commit-{number}", f"{number}/1")
         context = Context("42", caller.revision, caller.run_attempt, "prod", ACCOUNT, REGION,
                           "api", "42/prod/api", str(number - 1), sha256(RAW).hexdigest(),
-                          sha256((ROOT / "app/go.sum").read_bytes()).hexdigest(),
+                          fingerprint(prepare(ROOT, "feature/example")["locks"]),
                           sha256(path.read_bytes()).hexdigest(), "tofu-1.11.8/mock")
         return Delivery(RAW, caller, context, self.oidc, self.service, self.state), path
 
@@ -55,16 +57,24 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(run.deploy(self.claims(run, "deploy"), 5), number)
         return run
 
+    def test_go_original_without_rebuild(self):
+        self.promote(ROOT, Path(os.environ["PACKAGE_1"]))
+
     def test_python_original_without_rebuild(self):
-        path = Path(os.environ["PYTHON_ZIP"])
-        raw = (ROOT.parent / "aws-python/pipeline.yaml").read_bytes()
+        self.promote(ROOT.parent / "aws-python", Path(os.environ["PYTHON_ZIP"]))
+
+    def promote(self, root, path):
+        raw = (root / "pipeline.yaml").read_bytes()
+        locks = fingerprint(prepare(root, "feature/example")["locks"])
+        original = path.read_bytes()
+        requests = []
         flow = Promotion(self.state)
         event = Merge("feature/example", "release/1.0.0", "a"*40, "b"*40, "c"*40,
-                      "locks", "core@fixture", True, False, True, "success")
+                      locks, "core@fixture", True, False, True, "success")
         main = replace(event, source=event.target, target="main", head=event.revision, revision="d"*40)
 
         def receive(env):
-            self.assertEqual(env, "prod")
+            requests.append(env)
             return path
 
         def approve(env, stage, evidence):
@@ -73,7 +83,8 @@ class DeliveryTests(unittest.TestCase):
         flow.release(event, raw, receive, approve, 1)
         self.assertFalse(flow.services)
         self.assertEqual(flow.main(main, raw, receive, approve, 2, path.parent), "v1.0.0")
-        self.assertEqual(list(flow.services["prod"].publisher.objects.values()), [path.read_bytes()])
+        self.assertEqual(requests, ["prod"])
+        self.assertEqual(list(flow.services["prod"].publisher.objects.values()), [original])
 
     def test_rollback_preserves_infra(self):
         first = self.delivered(1)
@@ -119,6 +130,9 @@ class DeliveryTests(unittest.TestCase):
         publisher = MockPublisher(replace(self.publisher.trusted, account=account, prefix="42/hom"))
         service = MockLambda(publisher, "example-api-hom", ROLES["deploy"])
         oidc = MockOIDC(account, REGION, ROLES)
+        for ref in ("refs/heads/release/old", "release/1.0.0", "refs/heads/release/01.0.0"):
+            with self.subTest(ref=ref), self.assertRaises(ValueError):
+                Delivery(raw, replace(caller, ref=ref), ctx, oidc, service, self.state)
         hom = Delivery(raw, caller, ctx, oidc, service, self.state)
         path = Path(os.environ["PACKAGE_1"])
         with self.assertRaises(ValueError):

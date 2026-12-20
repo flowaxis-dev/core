@@ -3,9 +3,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import sys
 
+from tools.gate import DEVELOPMENT
+from tools.provenance import MATRIX
 from tools.validate_pipeline import MAX_BYTES, validate
 
 
@@ -13,16 +14,22 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def supported_profile(config):
+    language, engine = config["runtime"]["language"], config["infra"]["engine"]
+    return (any(p["language"] == language and p["engine"] == engine for p in MATRIX["profiles"])
+            and config["runtime"]["version"] == MATRIX["tools"][language]
+            and config["infra"]["version"] == MATRIX["tools"][engine])
+
+
 def prepare(root, branch):
-    if not re.fullmatch(r"(?:feature|fix|dev)/.+|fix", branch):
+    if not DEVELOPMENT.fullmatch(branch):
         raise ValueError("unexpected source branch")
     config = root / "pipeline.yaml"
     if config.is_symlink() or not config.is_file() or config.stat().st_size > MAX_BYTES:
         raise ValueError("invalid pipeline file")
     data = validate(config.read_bytes())
     language = data["runtime"]["language"]
-    if language == "go" and (data["runtime"]["version"] != "1.27.5" or data["infra"]["engine"] != "opentofu"
-            or data["infra"]["version"] != "1.11.8"):
+    if not supported_profile(data):
         raise ValueError("unsupported adapter version")
     for name in ("app", "infra"):
         folder = root / name

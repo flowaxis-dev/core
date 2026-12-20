@@ -7,12 +7,12 @@ import re
 from identity_mock import Caller, Claims, MockOIDC
 from lambda_mock import Binding, MockLambda, MockPublisher
 from plan_mock import Context
-from tools.delivery_mock import Delivery, supported_profile
+from tools.delivery_mock import Delivery
+from tools.feature import supported_profile
+from tools.gate import DEVELOPMENT, RELEASE
 from tools.validate_pipeline import validate
 from tools.validate_zip import validate_package
 
-VERSION = r"(?:0|[1-9][0-9]*)"
-RELEASE = re.compile(rf"release/({VERSION}\.{VERSION}\.{VERSION})")
 ROLES = {op: "flowaxis-example-" + op for op in ("publish", "plan", "apply", "deploy")}
 
 
@@ -31,7 +31,8 @@ class Merge:
     checks: str
 
     def require_integrated(self):
-        if (not self.merged or self.created or not self.same_repository or self.checks != "success"
+        if (self.merged is not True or self.created is not False or self.same_repository is not True
+                or self.checks != "success"
                 or not self.executor or not self.locks
                 or not all(re.fullmatch("[0-9a-f]{40}", v) for v in (self.head, self.revision, self.tree))):
             raise ValueError("ineligible merge or unqualified revision")
@@ -97,7 +98,7 @@ class Promotion:
         previous = self.pending.pop(event.target, None)
         event.require_integrated()
         if (not RELEASE.fullmatch(event.target)
-                or not re.fullmatch(r"(?:feature|dev|fix)/.+|fix", event.source)):
+                or not DEVELOPMENT.fullmatch(event.source)):
             raise ValueError("expected development to release")
         config = validate(raw)
         if config["deployment"]["service"] != "lambda" or not supported_profile(config):

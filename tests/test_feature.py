@@ -40,6 +40,11 @@ class FeatureTests(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             check(kind, {**results, job: status})
 
+    def test_invalid_release_versions(self):
+        for version in ("01.2.3", "1.02.3", "1.2.03", "1.2.\u0663", "1.2.3-rc"):
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                preview(["release/" + version], [], "feature/api")
+
     def test_target(self):
         first, second = "release/0.1.0", "release/0.2.0"
         head = "feature/api"

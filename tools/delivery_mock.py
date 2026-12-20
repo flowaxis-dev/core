@@ -2,16 +2,10 @@
 from dataclasses import replace
 from hashlib import sha256
 
+from tools.feature import supported_profile
+from tools.gate import RELEASE
 from tools.validate_zip import validate_package
 from tools.validate_pipeline import validate
-
-
-def supported_profile(config):
-    return (config["runtime"]["language"], config["runtime"]["version"],
-            config["infra"]["engine"], config["infra"]["version"]) in {
-        ("go", "1.27.5", "opentofu", "1.11.8"),
-        ("python", "3.12", "terraform", "1.13.5"),
-    }
 
 
 class Delivery:
@@ -28,7 +22,8 @@ class Delivery:
                 or config["artifact"]["type"] != "zip" or not supported_profile(config)
                 or (env == "hom" and target.get("enabled") is not True)
                 or (env == "prod" and caller.ref != "refs/heads/main")
-                or (env == "hom" and not caller.ref.startswith("refs/heads/release/"))):
+                or (env == "hom" and not (caller.ref.startswith("refs/heads/")
+                                       and RELEASE.fullmatch(caller.ref.removeprefix("refs/heads/"))))):
             raise ValueError("ineligible target")
         if (caller.repository_id != context.repository_id or caller.revision != context.revision
                 or caller.run_attempt != context.run_attempt or env != context.environment

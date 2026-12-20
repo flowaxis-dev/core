@@ -5,8 +5,13 @@ import re
 import subprocess
 
 
+VERSION = r"(?:0|[1-9][0-9]*)"
+RELEASE = re.compile(rf"release/({VERSION}\.{VERSION}\.{VERSION})")
+DEVELOPMENT = re.compile(r"(?:feature|fix|dev)/.+|fix")
+
+
 def preview(branches, pulls, head, requested=""):
-    eligible = [b for b in branches if re.fullmatch(r"release/\d+\.\d+\.\d+", b)]
+    eligible = [b for b in branches if RELEASE.fullmatch(b)]
     if not requested and len(eligible) == 1:
         requested = eligible[0]
     if requested not in eligible:
