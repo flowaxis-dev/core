@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from offline import custody_channel as channel, transfer
+from offline.channel_registry import Registry
 
 
 class CustodianTests(unittest.TestCase):
@@ -24,10 +25,18 @@ class CustodianTests(unittest.TestCase):
         self.pin = sha384(self.start).hexdigest()
         self.request = ("prepare", self.identity, 1, None, "a"*96, "b"*64)
 
-    def send(self, *request):
+    def register(self):
+        directory = self.path.parent / "operator"
+        directory.mkdir()
+        return Registry.provision(directory / "history", self.identity, self.key, self.pin)
+
+    def send(self, *request, registry=None):
         def server(sock):
             with sock, sock.makefile("r") as reader, sock.makefile("w") as writer:
-                channel.serve(reader, writer, self.key, self.path, self.identity)
+                if registry:
+                    registry.serve(reader, writer, self.key, self.path)
+                else:
+                    channel.serve(reader, writer, self.key, self.path, self.identity)
 
         with ThreadPoolExecutor(1) as pool:
             client, peer = socket.socketpair()
@@ -35,7 +44,10 @@ class CustodianTests(unittest.TestCase):
             peer.settimeout(5)
             worker = pool.submit(server, peer)
             with client, client.makefile("r") as reader, client.makefile("w") as writer:
-                reply, self.pin = channel.call(reader, writer, self.key, self.pin, *request)
+                if registry:
+                    reply = registry.call(reader, writer, self.key, *request)
+                else:
+                    reply, self.pin = channel.call(reader, writer, self.key, self.pin, *request)
             worker.result()
             return reply
 
@@ -127,3 +139,109 @@ class CustodianTests(unittest.TestCase):
             self.assertRaises(ValueError, transfer.restore, self.other, self.identity, data,
                               expected=sha384(data).hexdigest())
             self.assertFalse(self.other.exists())
+
+    def test_rotation_preserves_pending_recovery_and_blocks_retired_key(self):
+        registry = self.register()
+        self.send(*self.request, registry=registry)
+        data = transfer.snapshot(self.path, self.identity)
+        pending = registry.checkpoint()
+        self.assertEqual(pending, sha384(data).hexdigest())
+        old, successor = self.key, secrets.token_bytes(32)
+        registry.rotate(old, successor)
+        self.assertEqual(registry.checkpoint(), pending)
+        self.assertRaises(ValueError, registry.serve, None, None, old, self.path)
+        self.assertRaises(ValueError, registry.call, None, None, old, *self.request)
+        self.assertRaises(ValueError, registry.rotate, successor, old)
+        self.key = successor
+        registry = Registry(registry.path, self.identity, registry.receipt)
+        transfer.restore(self.other, self.identity, data, expected=registry.checkpoint())
+        self.path = self.other
+        before = registry.receipt
+        self.assertEqual(self.send("nonce", self.identity, 1, None, None, registry=registry), "b"*64)
+        self.assertEqual(registry.receipt, before)
+        self.send("confirm", *self.request[1:5], registry=registry)
+        self.assertNotEqual(registry.checkpoint(), pending)
+        self.assertRaises(ValueError, transfer.restore, self.path.with_suffix(".old"), self.identity,
+                          data, expected=registry.checkpoint())
+        for key in (old, successor):
+            self.assertNotIn(key, registry.path.read_bytes())
+
+    def test_revocation_and_independent_recovery(self):
+        registry = self.register()
+        new = secrets.token_bytes(32)
+        self.assertRaises(ValueError, registry.recover, new)
+        self.assertRaises(ValueError, registry.rotate, new, new)
+        self.assertRaises(ValueError, registry.rotate, None, new)
+        registry.revoke()
+        self.assertRaises(ValueError, registry.checkpoint)
+        self.assertRaises(ValueError, registry.revoke)
+        self.assertRaises(ValueError, registry.call, None, None, self.key, *self.request)
+        self.assertRaises(ValueError, registry.rotate, self.key, new)
+        self.assertRaises(ValueError, registry.recover, self.key)
+        registry.recover(new)
+        self.assertRaises(ValueError, registry.serve, None, None, self.key, self.path)
+        self.key = new
+        self.send(*self.request, registry=registry)
+        self.assertEqual(registry.checkpoint(), sha384(transfer.snapshot(self.path, self.identity)).hexdigest())
+
+    def test_registry_rollback_foreign_scope_and_missing_file(self):
+        registry = self.register()
+        before = registry.receipt
+        stale = registry.path.with_suffix(".old")
+        stale.write_bytes(registry.path.read_bytes())
+        registry.rotate(self.key, secrets.token_bytes(32))
+        for invalid in (Registry(stale, self.identity, registry.receipt),
+                        Registry(registry.path, self.identity, before),
+                        Registry(registry.path, "0"*64, registry.receipt),
+                        Registry(self.other, self.identity, registry.receipt)):
+            self.assertRaises(ValueError, invalid.checkpoint)
+            self.assertRaises(ValueError, invalid.revoke)
+        self.assertFalse(self.other.exists())
+
+    def test_managed_pipe_denies_unbound_hello(self):
+        registry = self.register()
+        context = (self.identity, "b"*64, "c"*64)
+        hello = json.dumps([context[2], channel._tag(self.key, "hello", context)])+"\n"
+        before = registry.receipt
+        with patch.object(channel.secrets, "token_hex", return_value=context[1]):
+            self.assertRaises(ValueError, registry.call, StringIO(hello), StringIO(), self.key, *self.request)
+        self.assertEqual(before, registry.receipt)
+        self.assertEqual(self.pin, registry.checkpoint())
+
+    def test_lost_acknowledgement_can_be_retried_after_rotation(self):
+        registry = self.register()
+        receipt = registry.receipt
+        original = channel.call
+
+        def lost(*args, **kwargs):
+            original(*args, **kwargs)
+            raise TimeoutError
+
+        with patch.object(channel, "call", side_effect=lost):
+            self.assertRaises(TimeoutError, self.send, *self.request, registry=registry)
+        self.assertEqual(receipt, registry.receipt)
+        data = transfer.snapshot(self.path, self.identity)
+        self.assertNotEqual(data, self.start)
+        successor = secrets.token_bytes(32)
+        registry.rotate(self.key, successor)
+        self.key = successor
+        self.send(*self.request, registry=registry)
+        self.assertEqual(transfer.snapshot(self.path, self.identity), data)
+        self.assertEqual(registry.checkpoint(), sha384(data).hexdigest())
+
+    def test_only_one_rotation_from_the_same_receipt(self):
+        registry = self.register()
+
+        def rotate(_):
+            owner = Registry(registry.path, self.identity, registry.receipt)
+            try:
+                owner.rotate(self.key, secrets.token_bytes(32))
+                return owner
+            except ValueError as error:
+                self.assertIn("stale", str(error))
+
+        with ThreadPoolExecutor(2) as pool:
+            owners = list(pool.map(rotate, range(2)))
+        self.assertEqual(owners.count(None), 1)
+        self.assertEqual(next(owner for owner in owners if owner).checkpoint(), self.pin)
+        self.assertRaises(ValueError, registry.checkpoint)

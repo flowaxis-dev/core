@@ -112,3 +112,7 @@ An explicit recovery path reconstructs bootstrap, enrollment or simulated probe 
 ## Custodian recovery and authenticated pipes
 
 Logical snapshots preserve the exact ordered reservations, confirmations and enrollment nonces under a separately retained SHA-384 checkpoint. A new private pipe profile authenticates both directions with a dedicated shared key and fresh challenges. Tests exercise restoration of a pending operation, live rollback, conflicting snapshots, invalid histories, replay, response tampering and lost acknowledgements. Shared-host rehearsal cannot establish independent administration. Key rotation and protection of the external checkpoint remain open.
+
+## Channel key lifecycle and checkpoint retention
+
+An operator-owned SQLite history retains the active key fingerprint and the authenticated custodian checkpoint. The pipe binds both endpoints to the pinned history receipt. Tests cover rotation with a pending enrollment, revocation, out-of-band replacement, retired keys, stale or missing history, concurrent rotation, unbound greetings and a lost acknowledgement followed by rotation. Independent administration, automatic recovery of a lost operator receipt and host-level isolation remain open.

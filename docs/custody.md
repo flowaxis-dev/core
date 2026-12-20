@@ -270,3 +270,19 @@ Provision a dedicated random 32-byte shared secret for one supervisor and one cu
 The custodian authenticates its greeting before the client sends the operation. HMAC-SHA-384 covers distinct message roles, the identity and both fresh challenges. The request covers the expected checkpoint and operation. The response binds the request tag, reply and resulting checkpoint. The server checks the expected state in the same transaction as the operation. Bootstrap and recovery remain outside the channel. A private transport is required because the messages are readable. Both endpoints hold the shared secret and must be trusted. Never reuse signing keys, print frames or silently fall back to the direct exchange API.
 
 After a lost response, open a new pipe and resend only the original operation with its retained checkpoint. If the last append already happened, the custodian verifies the exact predecessor digest and re-acknowledges the same operation without another append. A different request, a larger gap or a rolled-back custodian blocks progress. Keep the checkpoint outside the rollback domain. This profile does not cover a compromised host, simultaneous restoration of the checkpoint and stores, or independent administration.
+
+## Managed channel rotation and independent retention
+
+For new managed drills, a trusted operator calls offline.channel_registry.Registry.provision(path, identity, key, checkpoint) once. Supply the original custodian identity, a dedicated random 32-byte key and the trusted initial snapshot digest. Keep the registry in a separate directory and backup set. The journal contains key fingerprints and checkpoints. Never store channel keys there. Pin registry.receipt outside both the journal and custodian backups. Reopen Registry(path, identity, retained_receipt) only with that independently held value.
+
+Give the supervisor exclusive write access and expose the operator history read-only to the custodian. Both processes must see the same current history and honor SQLite locking. Use rollback journals on local storage. Bind Transfer.exchange to registry.call(reader, writer, key, *request) using a fresh private pipe and a transport deadline. The custodian uses registry.serve(reader, writer, key, database_path). Both ends bind the authenticated conversation to the same identity and registry receipt. Never expose the older direct pipe as a fallback.
+
+The supervisor serializes calls and key changes. A changed authenticated checkpoint is appended before the call returns. Read-only operations leave the receipt unchanged. Retain the new registry.receipt durably before releasing the result. Preserve the exact outstanding request across faults. After losing a channel reply, retry that request with the active key. If the registry committed but external receipt retention is uncertain, freeze and reconcile independently. Never adopt a receipt from the file under review. Use registry.checkpoint() as the expected digest for custodian restoration.
+
+| Operator action | Required state | Effect |
+| --- | --- | --- |
+| rotate(current, successor) | Active key and fresh successor | Retire the old key and retain the pending or confirmed checkpoint |
+| revoke() | Active registry with independently pinned receipt | Suspend calls and checkpoint release even if the key was lost |
+| recover(successor) | Revoked state and a previously unused key | Resume with the same custodian identity and checkpoint |
+
+Fence all previous workers and distribute fresh keys to both endpoints outside the pipe. These are trusted local operator methods. Filesystem access to the registry writer is privileged. A shared key alone does not grant access to the writer. Revocation cannot undo actions taken before compromise was detected. The journal checks the complete bounded history against its retained receipt. Rolling back every copy including that receipt or controlling the host remains outside the model.

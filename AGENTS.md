@@ -60,3 +60,5 @@ Use offline.transfer for new independent custody drills. Pin the custodian ident
 Reconcile only exact pending receipts with the original signed inputs. Preserve enrollment nonces with their reservations. Keep nonce and reserved requests read-only. Never synthesize a lost nonce or accept a confirmed reservation as pending.
 
 For custodian recovery use only a fresh path, a pinned identity and an independently retained latest snapshot digest. Keep snapshots private. Use offline.custody_channel with a dedicated ephemeral test key and fresh pipes. Never send bootstrap, backup, restore or keys over the data channel. No fallback after authentication failure.
+
+Use offline.channel_registry.Registry on both ends of managed custody pipes. Keep its writer outside the custodian. Pin its latest receipt separately from snapshots and the registry. Do not derive the expected receipt from restored files. Fence old workers before key changes and never downgrade a managed connection.

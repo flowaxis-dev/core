@@ -36,25 +36,31 @@ def _hex(value, length):
     return value
 
 
-def serve(reader, writer, key, path, identity):
+def serve(reader, writer, key, path, identity, *, binding=None, checkpoint=None):
     """Handle exactly one request with a fresh challenge and pinned local identity."""
     client, = _read(reader)
     context = (identity, _hex(client, 64), secrets.token_hex(32))
+    if binding is not None:
+        context += (_hex(binding, 96),)
     _write(writer, context[2], _tag(key, "hello", context))
     expected, request, tag = _read(reader)
     _verify(tag, key, "request", context, expected, request)
     if not isinstance(request, list) or len(request) not in (5, 6) or request[1] != identity:
         raise ValueError("foreign custody request")
+    if binding is not None and expected != checkpoint:
+        raise ValueError("wrong retained checkpoint")
     reply, pin = transfer.exchange(path, *request, expected=_hex(expected, 96))
     _write(writer, reply, pin, _tag(key, "reply", context, tag, reply, pin))
 
 
-def call(reader, writer, key, expected, *request):
+def call(reader, writer, key, expected, *request, binding=None):
     """Return a verified response and the checkpoint to retain before acknowledging."""
     client = secrets.token_hex(32)
     _write(writer, client)
     server, hello = _read(reader)
     context = (request[1], client, _hex(server, 64))
+    if binding is not None:
+        context += (_hex(binding, 96),)
     _verify(hello, key, "hello", context)
     tag = _tag(key, "request", context, _hex(expected, 96), request)
     _write(writer, expected, request, tag)
