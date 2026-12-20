@@ -139,6 +139,7 @@ class Escrow:
         if rows[0][1] != self.enrollment:
             raise ValueError("wrong intent keepers")
         authority, nominee = self.authority, None
+        joint = False
         active = list(self.keys)
         reserves = list(self.reserves)
         used = set(self.enrollment.split("/")[1:])
@@ -147,6 +148,20 @@ class Escrow:
                 continue
             if not reserves or (event not in registry._ACTIVATIONS and self.authority is None):
                 raise ValueError("unsupported keeper change")
+            if event.startswith(registry._AUTHORIZE_JOINT):
+                if nominee is None or None in reserves:
+                    raise ValueError("nominee and both standbys required")
+                joint = True
+                continue
+            if event.startswith(registry._JOINT):
+                if not joint or nominee is None or None in reserves:
+                    raise ValueError("no current joint authorization")
+                authority, nominee = nominee, None
+                active, reserves = reserves, [None, None]
+                joint = False
+                continue
+            # Every other role transition invalidates the approved combination.
+            joint = False
             if event.startswith(registry._EMERGENCY):
                 if nominee is None:
                     raise ValueError("no preauthorized authority")
@@ -181,13 +196,24 @@ class Escrow:
                 if reserves[slot] is None:
                     raise ValueError("missing standby")
                 active[slot], reserves[slot] = reserves[slot], None
-        return tuple(active), authority
+        return tuple(active), authority, nominee, tuple(reserves)
 
     def signers(self, identity, rows):
         # The preceding rows are pinned by the receipt or verified one by one during replay.
-        keys, authority = self._roles(rows)
+        keys, authority, nominee, reserves = self._roles(rows)
         event = rows[-1][1]
-        if event.startswith(registry._AUTHORITY):
+        if event.startswith((registry._AUTHORIZE_JOINT, registry._JOINT)):
+            action, payload = event.split("/", 1)
+            if event.startswith(registry._AUTHORIZE_JOINT):
+                approval, encoded = payload.split(":")
+                public = nominee
+                targets = (authority, nominee, *reserves)
+                message = authorization(identity, registry._receipt(identity, rows[:-1]), action, targets)
+                verify_armor(message, b64decode(approval, validate=True), authority, AUTH_DOMAIN)
+            else:
+                public, encoded = authority, payload
+                targets = (self._roles(rows[:-1])[1], authority, *keys)
+        elif event.startswith(registry._AUTHORITY):
             previous = self._roles(rows[:-1])[1]
             action, payload = event.split("/", 1)
             if event.startswith(registry._EMERGENCY):
@@ -279,6 +305,10 @@ class Escrow:
         self.reconstruct(identity, receipt, pair)
         payload = json.dumps([[(data.hex(), sig.hex()) for data, sig in journal]
                               for journal in pair], separators=(",", ":")).encode()
+        return self._write_archive(path, payload)
+
+    @staticmethod
+    def _write_archive(path, payload):
         with path.open("xb") as output:
             output.write(payload)
             output.flush()
@@ -292,7 +322,49 @@ class Escrow:
         payload = path.read_bytes()
         if sha384(payload).hexdigest() != digest:
             raise ValueError("unexpected export archive")
+        return self._decode_exports(payload, identity, receipt)
+
+    def _decode_exports(self, payload, identity, receipt):
         pair = tuple([(bytes.fromhex(data), bytes.fromhex(sig)) for data, sig in journal]
                      for journal in json.loads(payload))
         self.reconstruct(identity, receipt, pair)
         return pair
+
+    def recover_replicas(self, paths, identity, receipt, digest):
+        """Return one verified pair and the indexes needing replacement. Never vote."""
+        paths = tuple(paths)
+        if len(paths) < 2 or len({p.parent.resolve() for p in paths}) != len(paths):
+            raise ValueError("separate archive directories required")
+        pair, failed, seen = None, [], set()
+        for index, path in enumerate(paths):
+            try:
+                if path.is_symlink() or not path.is_file():
+                    raise ValueError("missing archive")
+                with path.open("rb") as source:
+                    stat = os.fstat(source.fileno())
+                    file_id = (stat.st_dev, stat.st_ino)
+                    payload = source.read()
+                if file_id in seen or sha384(payload).hexdigest() != digest:
+                    raise ValueError("duplicate or invalid archive")
+            except (OSError, ValueError):
+                failed.append(index)
+                continue
+            seen.add(file_id)
+            if pair is None:
+                pair = self._decode_exports(payload, identity, receipt)
+        if pair is None:
+            raise ValueError("no verified export replica")
+        return pair, tuple(failed)
+
+    def replicate_exports(self, source, target, identity, receipt, digest):
+        """Copy a pinned archive to a fresh location and verify readback."""
+        if source.parent.resolve() == target.parent.resolve():
+            raise ValueError("separate archive directories required")
+        if source.is_symlink() or not source.is_file():
+            raise ValueError("missing source archive")
+        payload = source.read_bytes()
+        if sha384(payload).hexdigest() != digest:
+            raise ValueError("unexpected source archive")
+        self._decode_exports(payload, identity, receipt)
+        self._write_archive(target, payload)
+        self.recover_exports(target, identity, receipt, digest)

@@ -144,3 +144,7 @@ The optional escrow-v3 enrollment adds a distinct recovery authority to the orig
 The escrow-v3 history can now record a planned handover or a separately nominated emergency successor. The current authority and candidate sign nomination and planned rotation. Emergency recovery requires a new signature from the nominee, consumes that nomination and suspends the channel. Both active keepers sign each transition. Replaying the history selects the correct authority for subsequent joint keeper recovery.
 
 A detached archive preserves the exact signed pair without private keys. Recovery checks a separately held digest, both signature chains and the external current receipt. Tests cover partial activation, stale acceptance, retired authority rejection, missing exports, corruption and rollback. Simultaneous loss of signing roles and loss of all copies of a signed entry still require suspension.
+
+## Joint authority and keeper loss with redundant archives
+
+A separate opt-in authorization binds the existing authority, nominee and ordered standby pair. Any change of roles cancels it. Joint recovery consumes the nominee and both reserves in one operator transaction, requires all three incoming signatures and suspends the channel. A single matching archive can recover both original signed journals under external pins. Tests cover interruption, invalidation, stale approvals, stale majorities, corrupt and missing files, readback and total loss. Independent failure domains and external pin recovery remain separate operational requirements.

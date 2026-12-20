@@ -33,7 +33,9 @@ _DUAL = "recover-keepers/"
 _NOMINATE = "nominate-authority/"
 _ROTATE = "rotate-authority/"
 _EMERGENCY = "recover-authority/"
-_AUTHORITY = (_NOMINATE, _ROTATE, _EMERGENCY)
+_AUTHORIZE_JOINT = "authorize-joint/"
+_JOINT = "recover-joint/"
+_AUTHORITY = (_NOMINATE, _ROTATE, _EMERGENCY, _AUTHORIZE_JOINT, _JOINT)
 
 
 def _keeper_event(event):
@@ -42,7 +44,7 @@ def _keeper_event(event):
 
 def _revoked(rows):
     for _, event, _, _ in reversed(rows):
-        if event.startswith((_DUAL, _EMERGENCY)):
+        if event.startswith((_DUAL, _EMERGENCY, _JOINT)):
             return True
         if event not in _REPLACEMENTS and not _keeper_event(event):
             return event == "revoke"
@@ -360,6 +362,15 @@ class Registry:
     def recover_authority(self, acceptance, journals):
         from base64 import b64encode
         self._keeper_change(_EMERGENCY + b64encode(acceptance).decode(), journals)
+
+    def authorize_joint(self, approval, acceptance, journals):
+        from base64 import b64encode
+        proofs = ":".join(b64encode(sig).decode() for sig in (approval, acceptance))
+        self._keeper_change(_AUTHORIZE_JOINT + proofs, journals)
+
+    def recover_joint(self, acceptance, journals):
+        from base64 import b64encode
+        self._keeper_change(_JOINT + b64encode(acceptance).decode(), journals)
 
     def recover_keepers(self, approval, journals):
         from base64 import b64encode

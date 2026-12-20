@@ -455,3 +455,109 @@ class IntentCustodyTests(unittest.TestCase):
         archive.write_bytes(archive.read_bytes()[:-1])
         with self.assertRaisesRegex(ValueError, "unexpected export"):
             self.escrow.recover_exports(*args, digest)
+
+    def joint_proof(self, action="recover-joint", reverse=False):
+        pair = self.escrow.reserves
+        targets = (self.escrow.authority, self.next_public[0], *(pair[::-1] if reverse else pair))
+        data = custody.authorization(self.identity, self.owner.receipt, action, targets)
+        return tuple(custody.sign_message(data, key, custody.AUTH_DOMAIN)
+                     for key in (self.authority, self.next_keys[0]))
+
+    def authorize_joint(self):
+        self.nominate()
+        self.owner.authorize_joint(*self.joint_proof("authorize-joint"), self.journals())
+
+    def test_joint_recovery_consumes_all_roles_and_survives_restart(self):
+        self.emergency()
+        self.authorize_joint()
+        self.stage_pair(self.standbys, "joint")
+        proof = self.joint_proof()[1]
+        previous = self.owner.receipt
+        intent = self.interrupt(lambda: self.owner.recover_joint(proof, self.journals()), 0)
+        self.assertEqual(self.owner.receipt, previous)
+        self.owner.reconcile_deposits(self.journals(), intent)
+        rows = self.escrow.reconstruct(self.identity, self.owner.receipt, self.journals())
+        self.assertEqual(self.escrow.active(rows), self.escrow.reserves)
+        with self.assertRaisesRegex(ValueError, "inactive"):
+            self.owner.checkpoint()
+        with self.assertRaises(ValueError):
+            self.owner.recover_joint(proof, self.journals())
+        with self.assertRaises(ValueError):
+            self.owner.recover_authority(proof, self.journals())
+        with self.assertRaises(ValueError):
+            self.owner.activate_keeper(1, self.journals())
+        self.owner.recover(secrets.token_bytes(32))
+        self.assertEqual(self.owner.checkpoint(), self.pin)
+
+    def test_joint_loss_requires_explicit_prior_authorization(self):
+        self.emergency()
+        with self.assertRaises(ValueError):
+            self.owner.authorize_joint(*self.joint_proof("authorize-joint"), self.journals())
+        self.nominate()
+        before = self.journals()
+        with self.assertRaisesRegex(ValueError, "joint authorization"):
+            self.owner.recover_joint(self.joint_proof()[1], before)
+        approval, acceptance = self.joint_proof("authorize-joint")
+        for proofs in ((approval, approval), (acceptance, acceptance),
+                       self.joint_proof("authorize-joint", reverse=True)):
+            with self.assertRaisesRegex(ValueError, "signature"):
+                self.owner.authorize_joint(*proofs, before)
+        self.assertEqual(self.journals(), before)
+
+    def test_joint_loss_rejects_stale_reordered_and_wrong_signer(self):
+        self.emergency()
+        self.authorize_joint()
+        stale = self.joint_proof()[1]
+        self.owner.revoke()
+        before = self.journals()
+        for bad in (stale, self.joint_proof(reverse=True)[1], self.joint_proof()[0],
+                    self.joint_proof("authorize-joint")[1]):
+            with self.assertRaisesRegex(ValueError, "signature"):
+                self.owner.recover_joint(bad, before)
+        self.assertEqual(self.journals(), before)
+
+    def test_new_nominee_invalidates_joint_authorization(self):
+        self.emergency()
+        self.authorize_joint()
+        self.owner.nominate_authority(self.next_public[1], *self.succession("nominate-authority", 1),
+                                      self.journals())
+        with self.assertRaisesRegex(ValueError, "joint authorization"):
+            self.owner.recover_joint(self.joint_proof()[1], self.journals())
+
+    def test_replica_selection_replacement_and_total_loss(self):
+        paths = self.paths("archives", 4)
+        args = (self.identity, self.owner.receipt)
+        digest = self.escrow.archive_exports(paths[0], *args, self.journals())
+        pins = (*args, digest)
+        self.escrow.replicate_exports(paths[0], paths[1], *pins)
+        self.assertEqual(paths[0].read_bytes(), paths[1].read_bytes())
+        paths[0].write_bytes(b"damaged")
+        pair, bad = self.escrow.recover_replicas(paths[:3], *pins)
+        self.assertEqual(pair, self.journals())
+        self.assertEqual(bad, (0, 2))
+        with self.assertRaises(FileExistsError):
+            self.escrow.replicate_exports(paths[1], paths[0], *pins)
+        self.escrow.replicate_exports(paths[1], paths[3], *pins)
+        self.assertEqual(self.escrow.recover_replicas((paths[1], paths[3]), *pins)[1], ())
+        with self.assertRaises(ValueError):
+            self.escrow.recover_replicas((paths[0], paths[2]), *pins)
+        self.assertEqual(paths[0].read_bytes(), b"damaged")
+
+    def test_replicas_reject_shared_directory_wrong_pin_and_stale_majority(self):
+        a, b, current = self.paths("archives")
+        digest = self.escrow.archive_exports(a, self.identity, self.previous, self.journals())
+        self.escrow.replicate_exports(a, b, self.identity, self.previous, digest)
+        self.owner.revoke()
+        args = (self.identity, self.owner.receipt)
+        with self.assertRaises(ValueError):
+            self.escrow.recover_replicas((a, b), *args, digest)
+        with self.assertRaises(ValueError):
+            self.escrow.replicate_exports(a, current, *args, digest)
+        self.assertFalse(current.exists())
+        pin = self.escrow.archive_exports(current, *args, self.journals())
+        self.assertEqual(self.escrow.recover_replicas((a, b, current), *args, pin)[1], (0, 1))
+        for paths in ((current,), (current, current), (current, current.parent/"copy")):
+            with self.assertRaises(ValueError):
+                self.escrow.recover_replicas(paths, *args, pin)
+        with self.assertRaises(ValueError):
+            self.escrow.recover_replicas((a, current), *args, "wrong")
