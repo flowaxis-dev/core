@@ -158,3 +158,7 @@ A supervisor can enroll two fixed live reference stores at a trusted commit. The
 ManagedTrust starts a new supervised run or reconnects an existing one without interactive pins. The supervisor creates both signed export copies after a registry commit and confirms the receipt, digest and sequence in two protected controls and two working stores. Missing working files are reconstructed at new names before use. Restart completes an eligible interrupted deposit or pending publication and verifies the committed state. Existing conflicting files and lost controls block recovery.
 
 Tests cover single and double loss, stale histories, interrupted publication, lost acknowledgement, a partial deposit and preservation of damaged files. A six-process local drill advanced five generations and replaced three working files without a supplied hash or counter. Legacy export runs retain their original inspection contract. All stores in this drill share a host.
+
+## Automatic recovery of protected controls
+
+New managed enrollments bind the complete confirmed and pending histories and active routes to the supervisor root. Restart can restore one or both missing controls with no caller input. Seven regression tests cover loss after revocation, interruption, concurrent restart, partial deposits, stale replicas, root rollback, profile downgrade and insufficient evidence. Static-root enrollments keep their existing inspection path. Independent retention of the root across host loss remains open.

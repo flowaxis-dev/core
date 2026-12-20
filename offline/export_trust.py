@@ -60,12 +60,12 @@ class ExportTrust:
             raise ValueError("separate live reference stores required")
 
     @classmethod
-    def enroll(cls, paths, owner, replicas, digest):
+    def enroll(cls, paths, owner, replicas, digest, *, protected=False):
         """One-time supervised enrollment at an independently pinned commit."""
         if owner.export_trust is not None:
             raise ValueError("already enrolled")
         policy = _policy(owner)
-        salt = secrets.token_hex(32)
+        salt = ("managed-v2/" if protected else "") + secrets.token_hex(32)
         trust = cls(tuple(paths), _root(policy, salt))
         replicas = tuple(replicas)
         trust._separate((*replicas, owner.path, *owner.mirrors))

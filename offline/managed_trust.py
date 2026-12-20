@@ -6,7 +6,7 @@ from pathlib import Path
 import secrets
 from typing import Callable
 
-from offline import channel_registry as registry
+from offline import channel_registry as registry, control_recovery
 from offline.export_trust import ExportTrust, _initialize, _policy
 
 
@@ -34,6 +34,7 @@ def _publish(base, owner, journals):
 class ManagedTrust(ExportTrust):
     base: Path
     journals: Callable
+    protected: bool = False
     _writers = ("main", "peer", "east", "west")
 
     @classmethod
@@ -44,15 +45,11 @@ class ManagedTrust(ExportTrust):
         for name in ("control-a", "control-b", "east", "west", "archive-a", "archive-b"):
             (base / name).mkdir()
         paths, digest = _publish(base, owner, journals)
-        floors = ExportTrust.enroll(_floors(base), owner, paths, digest)
+        floors = ExportTrust.enroll(_floors(base), owner, paths, digest, protected=True)
         with floors._live(write=True) as (db, *_):
             for schema in ("main", "peer"):
-                db.execute(f"CREATE TABLE {schema}.routes(id INTEGER PRIMARY KEY, east TEXT, west TEXT)")
-                db.execute(f"CREATE TRIGGER {schema}.no_update BEFORE UPDATE ON routes "
-                           "BEGIN SELECT RAISE(ABORT,'immutable route'); END")
-                db.execute(f"CREATE TRIGGER {schema}.no_delete BEFORE DELETE ON routes "
-                           "BEGIN SELECT RAISE(ABORT,'immutable route'); END")
-        owner.escrow._write_archive(base / "root", floors.root.encode())
+                control_recovery.routes_table(db, schema)
+            control_recovery.create(base / "root", floors.root, db)
         return cls.resume(base, owner, journals)
 
     @classmethod
@@ -61,7 +58,10 @@ class ManagedTrust(ExportTrust):
         root = base / "root"
         if root.is_symlink() or not root.is_file():
             raise ValueError("missing supervisor root")
-        return cls(_floors(base), root.read_text(encoding="ascii"), base, journals)
+        if root.stat().st_size == 96:
+            # Closed legacy enrollments have a static hex root and no repair authority.
+            return cls(_floors(base), registry.channel._hex(root.read_text(encoding="ascii"), 96), base, journals)
+        return cls(_floors(base), control_recovery.read_root(root), base, journals, True)
 
     @classmethod
     def resume(cls, base, owner, journals):
@@ -126,9 +126,18 @@ class ManagedTrust(ExportTrust):
 
     @contextmanager
     def _live(self, write=False):
+        if self.protected:
+            control_recovery.restore_missing(self.base, self.paths, self.root)
         with super()._live(write=True) as state:
+            salt = state[0].execute("SELECT salt FROM main.scope WHERE id=1").fetchone()[0]
+            if self.protected != salt.startswith("managed-v2/"):
+                raise ValueError("wrong supervisor profile")
+            if self.protected:
+                control_recovery.checkpoint(state[0], self.base/"root", self.root)
             self._work(state[0], state[1])
             yield state
+            if self.protected:
+                control_recovery.checkpoint(state[0], self.base/"root", self.root, advance=True)
 
     def ready(self, owner):
         with self._live() as (_, policy, _, receipt, _, pending):
