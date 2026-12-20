@@ -54,6 +54,8 @@ class Ledger:
     path: Path
     anchor: Path
     identity: str
+    custody: Path | None = None
+    expected_tip: str | None = None
 
 
 def _state(db):
@@ -67,7 +69,38 @@ def _state(db):
 
 
 def _checkpoint(db):
-    db.execute("INSERT INTO supervisor.states(digest) VALUES (?)", (_state(db),))
+    digest = _state(db)
+    seq = db.execute("INSERT INTO supervisor.states(digest) VALUES (?)", (digest,)).lastrowid
+    previous = db.execute("SELECT tip FROM keeper.receipts ORDER BY seq DESC LIMIT 1").fetchone()
+    identity, = db.execute("SELECT identity FROM main.enrollment_scope").fetchone()
+    tip = _link(identity, seq, previous[0] if previous else None, digest)
+    db.execute("INSERT INTO keeper.receipts VALUES (?,?)", (seq, tip))
+
+
+def _link(identity, seq, previous, digest):
+    return receipt(_encode("flowaxis-drill-custody-v1", identity, seq, previous, digest))
+
+
+def _verify_history(db, ledger):
+    states = db.execute("SELECT seq,digest FROM supervisor.states ORDER BY seq")
+    receipts = db.execute("SELECT seq,tip FROM keeper.receipts ORDER BY seq")
+    tip = None
+    for seq, (index, digest) in enumerate(states, 1):
+        tip = _link(ledger.identity, seq, tip, digest)
+        if index != seq or receipts.fetchone() != (seq, tip):
+            raise ValueError("supervisor diverges from custody")
+    if receipts.fetchone() or (ledger.expected_tip is not None and tip != ledger.expected_tip):
+        raise ValueError("drill diverges from retained custody receipt")
+
+
+def custody_tip(path):
+    """Read only the custodian file for detached retention after a confirmed commit."""
+    with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        row = db.execute("SELECT tip FROM receipts ORDER BY seq DESC LIMIT 1").fetchone()
+        if not row or not re.fullmatch("[0-9a-f]{96}", row[0]):
+            raise ValueError("invalid custody receipt")
+        return row[0]
 
 
 def _uri(path, mode):
@@ -80,11 +113,20 @@ def _uri(path, mode):
 def _transaction(ledger, *, create=False, write=False, recover=False):
     if not isinstance(ledger, Ledger):
         raise ValueError("supervisor anchor required")
+    if ledger.custody is None:
+        if write or recover or ledger.expected_tip is not None:
+            raise ValueError("custody required")
+    elif ledger.custody.resolve().parent in (ledger.path.resolve().parent, ledger.anchor.resolve().parent):
+        raise ValueError("separate custody directory required")
     mode = "rw" if write or recover else "ro"
     with closing(sqlite3.connect(_uri(ledger.path, mode), uri=True)) as db, db:
         db.execute("PRAGMA trusted_schema=OFF")
         db.execute("ATTACH DATABASE ? AS supervisor", (_uri(ledger.anchor, mode),))
-        for schema in ("main", "supervisor"):
+        schemas = ["main", "supervisor"]
+        if ledger.custody is not None:
+            db.execute("ATTACH DATABASE ? AS keeper", (_uri(ledger.custody, mode),))
+            schemas.append("keeper")
+        for schema in schemas:
             if db.execute(f"PRAGMA {schema}.journal_mode").fetchone() != ("delete",):
                 raise ValueError("rollback journals required")
             if write:
@@ -96,28 +138,45 @@ def _transaction(ledger, *, create=False, write=False, recover=False):
             tip = db.execute("SELECT digest FROM supervisor.states ORDER BY seq DESC LIMIT 1").fetchone()
             if tip != (_state(db),):
                 raise ValueError("drill ledger diverges from supervisor")
+            guarded = db.execute("SELECT 1 FROM pragma_table_info('enrollment_scope') WHERE name='guarded'")
+            if guarded.fetchone() is None:
+                if ledger.custody is not None:
+                    raise ValueError("legacy drill is inspection-only")
+            elif ledger.custody is None:
+                raise ValueError("custody required")
+            else:
+                _verify_history(db, ledger)
         yield db
         if write:
             _checkpoint(db)
 
 
-def provision(path, approvers, *, anchor):
+def provision(path, approvers, *, anchor, custody):
     """Retain the returned identity and anchor location outside ledger backups."""
     pins = tuple(key_id(k) for k in approvers)
     if len(pins) != 2 or len(set(pins)) != 2:
         raise ValueError("two decision keys required")
     if path.resolve() == anchor.resolve() or anchor.exists():
         raise ValueError("fresh separate supervisor database required")
-    ledger = Ledger(path, anchor, secrets.token_hex(32))
+    if custody.exists() or custody.resolve().parent in (path.resolve().parent, anchor.resolve().parent):
+        raise ValueError("fresh separate custody directory required")
+    ledger = Ledger(path, anchor, secrets.token_hex(32), custody)
     path.touch(exist_ok=False)
     anchor.touch(exist_ok=False)
+    custody.touch(exist_ok=False)
     with _transaction(ledger, create=True, write=True) as db:
         db.execute("CREATE TABLE supervisor.states(seq INTEGER PRIMARY KEY, digest TEXT NOT NULL)")
+        db.execute("CREATE TABLE keeper.receipts(seq INTEGER PRIMARY KEY, tip TEXT NOT NULL)")
+        db.execute("CREATE TRIGGER keeper.receipts_insert BEFORE INSERT ON receipts "
+                   "WHEN NEW.seq != (SELECT count(*) + 1 FROM receipts) "
+                   "BEGIN SELECT RAISE(ABORT, 'unexpected custody sequence'); END")
         for event in ("UPDATE", "DELETE"):
+            db.execute(f"CREATE TRIGGER keeper.receipts_{event} BEFORE {event} ON receipts "
+                       "BEGIN SELECT RAISE(ABORT, 'immutable receipt'); END")
             db.execute(f"CREATE TRIGGER supervisor.states_{event} BEFORE {event} ON states "
                        "BEGIN SELECT RAISE(ABORT, 'immutable checkpoint'); END")
-        db.execute("CREATE TABLE enrollment_scope(identity TEXT PRIMARY KEY)")
-        db.execute("INSERT INTO enrollment_scope VALUES (?)", (ledger.identity,))
+        db.execute("CREATE TABLE enrollment_scope(identity TEXT PRIMARY KEY, guarded INTEGER DEFAULT 1 CHECK(guarded=1))")
+        db.execute("INSERT INTO enrollment_scope(identity) VALUES (?)", (ledger.identity,))
         db.execute("CREATE TABLE authority(id INTEGER PRIMARY KEY CHECK(id=1), pins BLOB NOT NULL)")
         db.execute("INSERT INTO authority VALUES (1,?)", (_encode(*pins),))
         append_only(db, "authority", "id")

@@ -195,7 +195,9 @@ class OperatorTests(unittest.TestCase):
         roster = tuple(self.keys[k] for k in self.seats)
         approvers = tuple(self.keys[k] for k in self.fresh[-2:])
         path = self.path / self._testMethodName
-        path = drill.provision(path, approvers, anchor=path.with_suffix(".anchor"))
+        keeper = self.path / "keeper"
+        keeper.mkdir(exist_ok=True)
+        path = drill.provision(path, approvers, anchor=path.with_suffix(".anchor"), custody=keeper/path.name)
         args = (history, target, roster, approvers)
         message = drill.proposal(*args, ledger=path)
         approvals = self.sign(message, self.fresh[-2:], drill.ENROLL)
@@ -270,10 +272,15 @@ class OperatorTests(unittest.TestCase):
         old_anchor = ledger.anchor.with_suffix(".previous")
         shutil.copyfile(ledger.path, pending)
         shutil.copyfile(ledger.anchor, old_anchor)
+        old_keeper = ledger.custody.with_suffix(".previous")
+        shutil.copyfile(ledger.custody, old_keeper)
         releases = self.sign(challenge, self.fresh[-2:], drill.RESUME)
         proofs = self.sign(challenge, self.seats[:2], drill.PROBE)
         result = drill.simulate(*args, releases, proofs)
-        for stale in (replace(ledger, path=pending), replace(ledger, anchor=old_anchor)):
+        tip = drill.custody_tip(ledger.custody)
+        pair = replace(ledger, path=pending, anchor=old_anchor)
+        for stale in (replace(ledger, path=pending), replace(ledger, anchor=old_anchor), pair,
+                      replace(ledger, custody=old_keeper), replace(pair, custody=old_keeper, expected_tip=tip)):
             with self.assertRaisesRegex(ValueError, "diverges"):
                 drill.simulate(stale, *args[1:], releases, proofs)
             self.assertRaises(ValueError, drill.recover, stale, *args[1:], approvals, accepts, releases, proofs)
@@ -285,8 +292,10 @@ class OperatorTests(unittest.TestCase):
         ledger = args[0]
         missing = ledger.path.with_suffix(".missing")
         other = drill.provision(ledger.path.with_suffix(".other"), args[-1],
-                                anchor=ledger.path.with_suffix(".other-anchor"))
-        for invalid in (replace(ledger, anchor=missing), replace(ledger, path=missing),
+                                anchor=ledger.path.with_suffix(".other-anchor"), custody=ledger.custody.with_suffix(".other"))
+        for invalid in (replace(ledger, custody=None), replace(ledger, custody=other.custody),
+                        replace(ledger, custody=ledger.custody.with_suffix(".missing")),
+                        replace(ledger, custody=ledger.anchor), replace(ledger, anchor=missing), replace(ledger, path=missing),
                         replace(ledger, path=other.path), replace(ledger, anchor=other.anchor), other):
             self.assertRaises(ValueError, drill.enroll, invalid, *args[1:], approvals, accepts)
         self.assertFalse(missing.exists())
@@ -316,3 +325,27 @@ class OperatorTests(unittest.TestCase):
         self.assertRaises(ValueError, drill.recover, *args, approvals, accepts)
         self.assertEqual(result, drill.recover(*args, approvals, accepts, releases, proofs))
         self.assertRaises(ValueError, drill.simulate, *args, releases, proofs)
+
+    def test_custody_pin_and_no_downgrade(self):
+        args, votes, accepts = self.prepare_drill()
+        ledger = args[0]
+        start = drill.custody_tip(ledger.custody)
+        with closing(sqlite3.connect(ledger.custody)) as db, db:
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("INSERT OR REPLACE INTO receipts VALUES (1, 'replacement')")
+        challenge = drill.enroll(replace(ledger, expected_tip=start), *args[1:], votes, accepts)
+        with self.assertRaisesRegex(ValueError, "retained"):
+            drill.recover(replace(ledger, expected_tip=start), *args[1:], votes, accepts)
+        current = replace(ledger, expected_tip=drill.custody_tip(ledger.custody))
+        self.assertEqual(challenge, drill.recover(current, *args[1:], votes, accepts))
+        with self.assertRaisesRegex(ValueError, "custody required"):
+            drill.inspect(replace(ledger, custody=None), *args[1:], votes, accepts, (), (), expected_result="0"*96)
+
+    def test_supervisor_history_is_bound_even_when_latest_matches(self):
+        args, votes, accepts = self.prepare_drill()
+        ledger = args[0]
+        drill.enroll(*args, votes, accepts)
+        with closing(sqlite3.connect(ledger.anchor)) as db, db:
+            db.execute("INSERT OR REPLACE INTO states VALUES (1, 'unrelated')")
+        with self.assertRaisesRegex(ValueError, "diverges"):
+            drill.recover(*args, votes, accepts)

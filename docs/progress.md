@@ -95,4 +95,8 @@ A local simulator checks the full reconciled incident, explicit two-person enrol
 
 ## Guarded drill recovery
 
-Enrollment signatures and release challenges bind the supervisor-issued ledger identity. A second database retains logical state digests. Checks cover stale copies, mismatched identities, schema changes, missing files, interruption before commit, lost acknowledgements and concurrent consumption. Recovery reuses the durable challenge or verifies the completed receipt. Coordinated restoration of both stores is outside the local model.
+Enrollment signatures and release challenges bind the supervisor-issued ledger identity. A second database retains logical state digests. Checks cover stale copies, mismatched identities, schema changes, missing files, interruption before commit, lost acknowledgements and concurrent consumption. Recovery reuses the durable challenge or verifies the completed receipt. This two-file profile is now restricted to pinned inspection.
+
+## Coordinated rollback drill
+
+A separate receipt database advances with the supervisor and enrollment ledger. Tests restore the pending pair after consumption, substitute or omit custody, change an earlier supervisor state and restore all three files against a retained tip. Pending and completed recovery still use the original signatures. The offline writer shares a host with the stores. Independent administration and durable external pin transfer remain open.
