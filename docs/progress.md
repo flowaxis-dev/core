@@ -170,3 +170,7 @@ The retained profile keeps the root outside the operator host and its archive va
 ## Session fencing and trust domain restoration
 
 The fenced profile serializes takeovers against active sessions and rejects old writers even at the same receipt. The independent supervisor records confirmed history, reservations and routes in the same transaction as the vault and anchor. A new session can restore both domains alongside the operator. Nine regression cases include interrupted installation, live takeover, simultaneous loss during revocation, stale backups and missing supervisor state. Legacy fixtures retain their original restart contracts. Independent physical storage and loss of the supervisor itself remain unqualified.
+
+## Automatic supervisor replacement and isolated copy rejection
+
+New fenced enrollments separate the locking authority from the recoverable supervisor. Resume restores a missing supervisor from the independently committed session and checkpoint. Takeovers check the enrolled deployment and database identities. A copied deployment cannot issue a session from its local state. Nine new tests exercise interrupted and concurrent replacement, joint loss during revocation, isolated copies, orphaned journals and stale session replay. The earlier supervisor-loss regression now exercises loss of the independent authority. All checks assume a trusted local filesystem and surviving keeper services.

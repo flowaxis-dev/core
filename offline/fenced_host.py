@@ -6,11 +6,9 @@ from typing import Callable
 import json
 import os
 from pathlib import Path
-import secrets
-import sqlite3
 from tempfile import TemporaryDirectory
 
-from offline import control_recovery as controls, host_recovery as host
+from offline import control_recovery as controls, host_recovery as host, supervisor_custody as custody
 from offline.export_trust import _initialize, _root
 from offline.managed_trust import _archives, _floors
 
@@ -20,12 +18,6 @@ def _snapshot(db):
     routes = db.execute("SELECT * FROM seal.routes ORDER BY id").fetchall()
     seals = db.execute("SELECT * FROM seal.checkpoints ORDER BY id").fetchall()
     return json.dumps([policy, salt, controls._history(db, "main"), routes, seals], separators=(",", ":"))
-
-
-def _require(path):
-    if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
-        raise ValueError("missing independent supervisor")
-    return path.as_uri() + "?mode=rw"
 
 
 @dataclass(frozen=True)
@@ -43,27 +35,7 @@ class _Trust(host._RetainedTrust):
 
     def _checkpoint(self, db, *, advance=False):
         super()._checkpoint(db, advance=advance)
-        if not advance:
-            uri = _require(self.base.parent / "supervisor" / "state")
-            db.execute("ATTACH DATABASE ? AS guard", (uri,))
-            if (db.execute("PRAGMA guard.journal_mode").fetchone() != ("delete",)
-                    or db.execute("PRAGMA guard.synchronous").fetchone()[0] < 2):
-                raise ValueError("unsafe supervisor storage")
-            if db.execute("SELECT snapshot FROM guard.state WHERE id=1").fetchone() != (_snapshot(db),):
-                raise ValueError("retained checkpoint mismatch")
-        else:
-            db.execute("UPDATE guard.state SET snapshot=?1 WHERE id=1 AND snapshot<>?1", (_snapshot(db),))
-
-
-@contextmanager
-def _gate(base, exclusive):
-    uri = _require(base / "supervisor" / "gate")
-    with closing(sqlite3.connect(uri, uri=True, timeout=30)) as db, db:
-        if db.execute("PRAGMA journal_mode").fetchone() != ("delete",):
-            raise ValueError("unsafe gate")
-        db.execute("BEGIN EXCLUSIVE" if exclusive else "BEGIN")
-        db.execute("SELECT * FROM gate").fetchall()
-        yield
+        custody.checkpoint(db, self.base.parent, _snapshot(db), advance)
 
 
 def _session(base, token):
@@ -75,10 +47,8 @@ def _session(base, token):
         if getattr(held, "active", False):
             yield
             return
-        with _gate(base, False):
-            with closing(sqlite3.connect(_require(base/"supervisor"/"state"), uri=True)) as db:
-                if db.execute("SELECT token FROM state WHERE id=1").fetchone() != (token,):
-                    raise ValueError("stale writer session")
+        with custody.gate(base, False):
+            custody.check_session(base, token)
             held.active = True
             try:
                 yield
@@ -91,27 +61,18 @@ def start(base, identity, key, checkpoint, escrow, journals):
     base = base.resolve()
     base.mkdir()
     (base/"anchor").mkdir()
-    supervisor = base/"supervisor"
-    supervisor.mkdir()
+    custody.domain(base).mkdir()
     owner = host._provision(base, identity, key, checkpoint, escrow, journals)
     with owner.export_trust._live() as (db, *_):
         snapshot = _snapshot(db)
-    with closing(sqlite3.connect(supervisor/"gate")) as db:
-        db.execute("CREATE TABLE gate(id INTEGER PRIMARY KEY)")
-    with closing(sqlite3.connect(supervisor/"state")) as db, db:
-        db.execute("CREATE TABLE state(id INTEGER PRIMARY KEY, token TEXT, snapshot TEXT)")
-        db.execute("INSERT INTO state VALUES(1,NULL,?)", (snapshot,))
+    custody.initialize(base, snapshot)
     return resume(base, escrow, journals)
 
 
 def resume(base, escrow, journals):
     base = base.resolve()
-    with _gate(base, True):
-        token = secrets.token_hex(32)
-        with closing(sqlite3.connect(_require(base/"supervisor"/"state"), uri=True)) as db, db:
-            # Revoke the old session durably even if reconstruction later fails.
-            db.execute("UPDATE state SET token=? WHERE id=1", (token,))
-            saved, = db.execute("SELECT snapshot FROM state WHERE id=1").fetchone()
+    with custody.gate(base, True):
+        token, saved = custody.takeover(base)
         _restore(base, escrow, journals, json.loads(saved))
         owner = host._restart(base/"host", _Trust.open(base/"vault", journals), escrow, journals)
         owner.export_trust = replace(owner.export_trust, session=_session(base, token))

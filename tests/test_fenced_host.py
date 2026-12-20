@@ -76,8 +76,8 @@ class FencedHostTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stale writer"):
             self.owner.revoke()
 
-    def test_supervisor_loss_blocks_restart_and_writes(self):
-        self.lose(self.base/"supervisor")
+    def test_authority_loss_blocks_restart_and_writes(self):
+        self.lose(recovery.custody.domain(self.base))
         with self.assertRaisesRegex(ValueError, "missing independent"):
             self.resume()
         with self.assertRaisesRegex(ValueError, "missing independent"):
