@@ -495,3 +495,11 @@ The private controller uses offline.go_zip with the existing retention archive a
 3. Only a confirmed claim releases bytes. Read back the digest and use recover without a receiver for inspection. A missing witness, replay or partial commit blocks reuse. A failure after claim requires reconciliation. Never rebuild to satisfy a claim.
 
 The rehearsal attests a locally reproduced copy matching CI. It does not download a hosted artifact or grant deployment permission. Separate local files share a physical failure domain. Retention and claim windows remain seven days and 24 hours respectively.
+
+## Independent Actions receiver
+
+For internal Core release PRs, Library checks and Lambda ZIP handoff start as separate pull_request workflows for the same candidate. The latter waits up to 48 polls at 15-second intervals for a unique successful check.yml run at the PR head. No manual run ID, credential or digest is required. The receiver can read Actions and repository contents. Only its selection and download steps use the Actions token explicitly.
+
+The receiver compares the PR number, head and base, both repository IDs, first attempt, merge candidate, Git tree, workflow, matrix, configuration and locks against the Feature preview. It requires one unexpired ZIP in the producer run. The artifact ID and SHA-256 must agree with the API and the Feature evidence. The download uses the selected run and artifact IDs. The runner verifies the raw file without extracting or executing it and passes the same path to the simulated Main test. There is no build fallback or second upload.
+
+A fork gets no transfer. Missing, ambiguous, stale or failed producers and retries block this rehearsal. Use a new candidate for a new qualification. The receiver is a separate check outside flowaxis-merge to avoid waiting on itself. Review both workflows. This is same-candidate consistency within the one-day Actions retention period. The PR controls the test code and cannot confer trusted production identity or global exactly-once consumption.

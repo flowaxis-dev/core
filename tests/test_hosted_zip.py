@@ -1,0 +1,81 @@
+from copy import deepcopy
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+import yaml
+
+from offline.hosted_zip import PROJECT, REPO, artifact, producer, select
+
+
+class HostedZipTests(unittest.TestCase):
+    def setUp(self):
+        self.pr = dict(number=1, head=dict(repo=dict(id=REPO), ref="feature/api", sha="a"*40),
+                       base=dict(repo=dict(id=REPO), ref="release/0.1.0", sha="b"*40))
+        self.run = dict(id=71, run_attempt=1, repository=dict(id=REPO), head_repository=dict(id=REPO),
+                        head_sha="a"*40, status="completed", conclusion="success", event="pull_request",
+                        path=".github/workflows/check.yml", pull_requests=[deepcopy(self.pr)])
+        self.page = dict(total_count=1, workflow_runs=[self.run])
+        self.item = dict(id=31, name="lambda-71-1.zip", size_in_bytes=100, expired=False,
+                         expires_at="1970-01-01T00:03:20Z",
+                         workflow_run=dict(id=71, repository_id=REPO, head_repository_id=REPO, head_sha="a"*40))
+
+    def test_wait_for_the_exact_pr_run(self):
+        self.assertIsNone(producer(dict(total_count=0, workflow_runs=[]), self.pr, 72))
+        self.assertEqual(producer(self.page, self.pr, 72), self.run)
+        self.run["status"] = "queued"
+        self.assertIsNone(producer(self.page, self.pr, 72))
+        self.run["status"] = "completed"
+        for fields in (dict(run_attempt=2), dict(id=72), dict(head_sha="z"*40), dict(conclusion="failure"),
+                       dict(head_repository={"id": 7}), dict(event="push")):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                producer(dict(total_count=1, workflow_runs=[dict(self.run, **fields)]), self.pr, 72)
+        self.pr["base"]["sha"] = "d"*40
+        self.assertRaises(ValueError, producer, self.page, self.pr, 72)
+
+    def test_ambiguous_or_incomplete_inventory(self):
+        for count in (1, 2):
+            self.assertRaises(ValueError, producer, dict(total_count=count, workflow_runs=[self.run]*2), self.pr, 72)
+
+    def test_reject_wrong_artifact(self):
+        self.assertEqual(artifact(dict(total_count=1, artifacts=[self.item]), self.run, 100), self.item)
+        for fields in (dict(name="lambda-71-2.zip"), dict(expired=True), dict(id=-1),
+                       dict(size_in_bytes=0), dict(size_in_bytes=51*1024**2),
+                       dict(workflow_run=dict(self.item["workflow_run"], id=9))):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                artifact(dict(total_count=1, artifacts=[dict(self.item, **fields)]), self.run, 100)
+        self.assertRaises(ValueError, artifact, dict(total_count=1, artifacts=[self.item]), self.run, 200)
+        for items in ([], [self.item]*2):
+            self.assertRaises(ValueError, artifact, dict(total_count=len(items), artifacts=items), self.run, 100)
+
+    def test_no_network_on_fork_or_retry(self):
+        env = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_REPOSITORY=PROJECT, GITHUB_RUN_ATTEMPT="2")
+        with patch("offline.hosted_zip.api") as api:
+            self.assertRaises(ValueError, select, env, self.pr)
+            self.pr["head"]["repo"]["id"] = 7
+            self.assertRaises(ValueError, select, dict(env, GITHUB_RUN_ATTEMPT="1"), self.pr)
+            api.assert_not_called()
+
+    def test_timeout_without_fallback(self):
+        env = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_REPOSITORY=PROJECT, GITHUB_RUN_ATTEMPT="1",
+                   GITHUB_RUN_ID="72")
+        with patch("offline.hosted_zip.api", return_value=dict(total_count=0, workflow_runs=[])), \
+             patch("offline.hosted_zip.time.sleep"), self.assertRaisesRegex(ValueError, "timeout"):
+            select(env, self.pr)
+
+    def test_read_only_workflow(self):
+        path = Path(".github/workflows/receive-lambda.yml")
+        data = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+        self.assertEqual(data["on"], {"pull_request": {"branches": ["release/**"]}})
+        self.assertEqual(data["permissions"], {"contents": "read", "actions": "read"})
+        job = data["jobs"]["receive-lambda"]
+        self.assertNotIn("permissions", job)
+        self.assertEqual(job["steps"][0]["with"]["persist-credentials"], "false")
+        download, = [s for s in job["steps"] if s.get("uses", "").startswith("actions/download-artifact@")]
+        self.assertRegex(download["uses"], r"@[a-f0-9]{40}$")
+        self.assertEqual(download["with"]["artifact-ids"], "${{ steps.source.outputs.artifact }}")
+        self.assertEqual(download["with"]["run-id"], "${{ steps.source.outputs.producer }}")
+        self.assertEqual(download["with"]["skip-decompress"], "true")
+        self.assertEqual(download["with"]["digest-mismatch"], "error")
+        self.assertNotIn("upload-artifact", path.read_text())
+        self.assertNotIn("package_go", path.read_text())

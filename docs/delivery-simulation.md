@@ -42,3 +42,5 @@ PYTHONPATH=../cloud-aws:../iac-opentofu python -m unittest discover -s integrati
 The synthetic run context and approvals are test inputs. No JWT signatures, STS policy evaluation, operator authenticity, actual remote locks or provider drift are verified. SQLite survives reopening the same temporary file. OIDC and Lambda histories last only for the simulated service instance. The model assumes a single writer for application promotion. It does not coordinate a distributed transaction across cloud and state. The two builds demonstrate version selection with distinct checksums, not a production rollback exercise.
 
 The F4 workflow remains independent and read-only. Do not turn a test result or summary into deployment authority.
+
+The [independent Actions receiver](custody.md#independent-actions-receiver) also downloads the original Lambda ZIP after Library checks succeeds and exercises simulated Main against those same bytes. It does not use the private archive.

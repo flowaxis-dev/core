@@ -196,3 +196,7 @@ Added offline.go_zip over the existing ticket, witness and single-consumption le
 ## 2026-12-20 - Original ZIP handoff between hosted runners
 
 The internal Lambda build uploads only its verified ZIP. A distinct delivery runner downloads it without extraction, validates the ZIP and checks its SHA-256, candidate tree, head, workflow and run evidence. Release delivery builds only the alternate rollback fixture. Main-target standalone regression keeps its own build. Tests cover absent, ambiguous and substituted input plus transfer scope. The public sample is retained for one day. The private cross-run archive and production authorization remain separate.
+
+## 2026-12-20 - Independent GitHub Actions runs
+
+Added Lambda ZIP handoff on internal release PRs. The second workflow waits for the matching Library checks producer, verifies the API and Feature record against Git, downloads the original ZIP by ID and exercises simulated Main without rebuilding. Tests cover wrong PRs, forks, failed or retried producers, timeout, duplicate runs, artifact substitution and expiry. Review both checks and their run IDs. The one-day public sample and private offline retention are separate.
