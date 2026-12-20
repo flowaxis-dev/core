@@ -299,6 +299,23 @@ Fence other workers and preserve the files and journals. Choose the recovery ope
 | --- | --- |
 | Last receipt missing after one committed event | Use Registry.recover_receipt(path, identity, previous, mirrors=pair) with the independently retained immediate predecessor. Require all three complete histories to agree, verify the prefix and validate the single successor. Save the returned receipt independently before resuming. This read-only operation preserves revocation. |
 | Primary lost or corrupt, current receipt retained | Use Registry.restore(fresh_path, identity, receipt, mirrors=pair). Both mirrors must agree and match the latest trusted receipt. The operator rebuilds only the primary, verifies it against both mirrors and leaves the previous file fenced. |
-| Missing initial receipt, multiple uncertain events, lost mirror or simultaneous loss of primary and latest receipt | Preserve evidence and stop for independent review. No automatic repair or re-enrollment. |
+| One fenced mirror, current receipt retained | Replace the named role using the primary and other mirror as described below. |
+| Primary and last receipt lost together | Use the joint recovery procedure below only with two agreeing mirrors, the previous receipt and a separately retained intent. |
+| Missing initial receipt, multiple uncertain events or insufficient evidence | Preserve evidence and stop for independent review. No automatic repair or re-enrollment. |
 
 The mirrored profile detects a coordinated restore of the custodian, operator, receipt and one mirror while the other mirror remains current. A current external receipt also rejects a matching older set. Complete rollback of all files and all independent references cannot be distinguished from a historical state by these files alone. The offline model assumes a trusted writer and operator-controlled paths. It does not provide administrative independence or protection against a hostile host.
+
+## Replace one fenced mirror
+
+1. Stop the old workers, preserve the old files and journals, and identify the lost or corrupt role from trusted inventory. Do not infer a failed role from disagreement. Retain the current operator receipt outside the backup set.
+2. Call registry.replace_mirror(slot, fresh_path) with east or west. The old path for that role is excluded from the source set. The primary and surviving mirror must agree in full and match the current receipt. Keep the target in a separate directory from both survivors.
+3. The operator builds the new file, then rechecks all three histories under the activation write lock. A concurrent change blocks activation. Successful activation appends replace-east or replace-west to all three histories. The new receipt fences the old file set. The custodian checkpoint, active key and suspended state are unchanged.
+4. Persist the returned registry receipt and ordered paths independently before switching both channel endpoints. A failed attempt can leave a staged file. Preserve it and investigate before attempting a fresh target. Never activate a staged file merely because it exists.
+
+## Simultaneous loss of primary and latest operator receipt
+
+Before the protected transition set registry.retain_intent to a trusted callback. It receives a SHA-384 digest binding the identity, prior receipt and exact proposed row. Save it durably outside the registry and mirror backups before returning. Raise on retention failure to abort the registry transaction. Keep the original channel request for any custodian acknowledgement already in flight. The callback runs with the registry locked and must not re-enter it. Bind it again after reopening or restoring a registry.
+
+If the primary and its latest receipt are unavailable, fence the previous owner and call Registry.restore_after_loss(fresh_path, identity, previous, mirrors=pair, intent=retained_digest). Both role-bound mirrors must match, contain exactly one valid successor to the trusted predecessor and agree with the independent intent. The intent alone never authorizes a write. A retained intent without a committed successor, a missing mirror, a gap or an unknown intent blocks restoration. The Core rebuilds the primary from the verified history and checks it against both mirrors. Retain the recovered receipt separately before resuming.
+
+The intent is an unsigned digest. Its provenance depends on independent retention. If the intent and all surviving references can be replaced together, this procedure cannot establish freshness.

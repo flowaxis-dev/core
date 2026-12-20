@@ -120,3 +120,7 @@ An operator-owned SQLite history retains the active key fingerprint and the auth
 ## Operator receipt reconciliation and coordinated rollback
 
 A mirrored channel registry checks two role-bound copies on each operation. Tests cover one missing receipt after rotation or revocation, rollback of the custodian and operator with an old receipt and either mirror, failure of the last insert, lost primary recovery, profile downgrade and a matching but illegal successor. Existing single-file drills retain their original inspection path. The three files share a trusted local writer. Replacing a lost mirror and independent administration remain open.
+
+## Mirror replacement and joint loss
+
+The operator can replace either fenced mirror from the primary and surviving mirror under a current receipt. Activation appends a role-specific event without changing the channel key, revocation or custodian checkpoint. Tests cover missing and corrupt files, a concurrent writer, stale evidence and sequential replacement during pending enrollment. Joint loss recovery requires two agreeing mirrors, an independent predecessor and the exact intent retained before the last commit. A failed retention callback prevents the registry append. The rehearsal assumes trusted retention and an operator who fences retired files.

@@ -337,3 +337,143 @@ class CustodianTests(unittest.TestCase):
                 db.execute("INSERT INTO history SELECT 3,'recover',fingerprint,checkpoint FROM history WHERE seq=2")
         with self.assertRaisesRegex(ValueError, "invalid operator transition"):
             Registry.recover_receipt(owner.path, self.identity, owner.receipt, mirrors=owner.mirrors)
+
+    def test_replace_both_roles_in_sequence_preserves_pending_enrollment(self):
+        owner = self.mirrored()
+        self.send(*self.request, registry=owner)
+        pending = owner.checkpoint()
+        for index, slot in enumerate(("east", "west")):
+            old = owner
+            original = old.mirrors[index]
+            before = original.read_bytes()
+            owner = old.replace_mirror(slot, original.with_suffix(".fresh"))
+            self.assertEqual(owner.checkpoint(), pending)
+            self.assertNotEqual(owner.receipt, old.receipt)
+            self.assertEqual(before, original.read_bytes())
+            self.assertRaises(ValueError, old.checkpoint)
+            self.assertEqual(self.send("nonce", self.identity, 1, None, None, registry=owner), "b"*64)
+        self.send("confirm", *self.request[1:5], registry=owner)
+
+    def test_missing_and_corrupt_mirrors_stay_fenced_through_revocation(self):
+        owner = self.mirrored()
+        owner.revoke()
+        east, west = owner.mirrors
+        missing = east.with_suffix(".lost")
+        owner.mirrors = (missing, west)
+        owner = owner.replace_mirror("east", east.with_suffix(".fresh"))
+        self.assertFalse(missing.exists())
+        corrupt = west.with_suffix(".broken")
+        corrupt.write_bytes(b"unavailable")
+        owner.mirrors = (owner.mirrors[0], corrupt)
+        owner = owner.replace_mirror("west", west.with_suffix(".fresh"))
+        self.assertEqual(corrupt.read_bytes(), b"unavailable")
+        self.assertRaises(ValueError, owner.checkpoint)
+        self.assertRaises(ValueError, owner.rotate, self.key, secrets.token_bytes(32))
+        self.assertRaises(ValueError, owner.recover, self.key)
+        self.key = secrets.token_bytes(32)
+        owner.recover(self.key)
+        self.send(*self.request, registry=owner)
+
+    def test_replacement_refuses_stale_or_missing_survivors_and_occupied_target(self):
+        owner = self.mirrored()
+        east, west = owner.mirrors
+        target = east.with_suffix(".fresh")
+        prior = owner.receipt
+        old = west.with_suffix(".old")
+        shutil.copyfile(west, old)
+        owner.rotate(self.key, secrets.token_bytes(32))
+        self.assertRaises(ValueError, owner.replace_mirror, "operator", target)
+        self.assertRaises(ValueError, owner.replace_mirror, "east", east)
+        self.assertRaises(ValueError, owner.replace_mirror, "east", west.with_suffix(".new"))
+        self.assertRaises(ValueError, Registry(owner.path, self.identity, prior, owner.mirrors).replace_mirror,
+                          "east", target)
+        for wrong in (old, west.with_suffix(".missing"), east):
+            bad = Registry(owner.path, self.identity, owner.receipt, (east, wrong))
+            self.assertRaises(ValueError, bad.replace_mirror, "east", target)
+        self.assertFalse(target.exists())
+        target.write_bytes(b"occupied")
+        self.assertRaises(FileExistsError, owner.replace_mirror, "east", target)
+        self.assertEqual(target.read_bytes(), b"occupied")
+
+    def test_joint_loss_restores_rotation_without_opening_primary(self):
+        owner = self.mirrored()
+        self.send(*self.request, registry=owner)
+        previous = owner.receipt
+        intents = []
+        owner.retain_intent = intents.append
+        successor = secrets.token_bytes(32)
+        owner.rotate(self.key, successor)
+        fresh = owner.path.with_suffix(".recovered")
+        restored = Registry.restore_after_loss(fresh, self.identity, previous, mirrors=owner.mirrors,
+                                               intent=intents[0])
+        self.assertEqual(restored.receipt, owner.receipt)
+        self.assertRaises(ValueError, restored.serve, None, None, self.key, self.path)
+        self.key = successor
+        self.send("confirm", *self.request[1:5], registry=restored)
+        self.assertRaises(ValueError, owner.checkpoint)
+
+    def test_joint_loss_requires_exact_evidence_and_both_roles(self):
+        owner = self.mirrored()
+        initial = owner.receipt
+        intents = []
+        owner.retain_intent = intents.append
+        owner.revoke()
+        previous = owner.receipt
+        owner.recover(secrets.token_bytes(32))
+        target = owner.path.with_suffix(".new")
+        for prior, intent, pair in ((initial, intents[1], owner.mirrors),
+                                    (previous, intents[0], owner.mirrors),
+                                    (previous, None, owner.mirrors),
+                                    (previous, intents[1], owner.mirrors[::-1]),
+                                    (previous, intents[1], owner.mirrors[:1])):
+            self.assertRaises(ValueError, Registry.restore_after_loss, target, self.identity, prior,
+                              mirrors=pair, intent=intent)
+            self.assertFalse(target.exists())
+
+    def test_failed_intent_retention_and_uncommitted_intent_cannot_authorize_rebuild(self):
+        owner = self.mirrored()
+        before = owner.receipt
+        intents = []
+
+        def interrupted(value):
+            intents.append(value)
+            raise OSError("interrupted before commit")
+
+        owner.retain_intent = interrupted
+        self.assertRaises(OSError, owner.revoke)
+        self.assertEqual(owner.receipt, before)
+        self.assertEqual(owner.checkpoint(), self.pin)
+        self.assertRaises(ValueError, Registry.restore_after_loss, owner.path.with_suffix(".new"), self.identity,
+                          before, mirrors=owner.mirrors, intent=intents[0])
+        owner.retain_intent = intents.append
+        owner.rotate(self.key, secrets.token_bytes(32))
+        self.assertRaises(ValueError, Registry.restore_after_loss, owner.path.with_suffix(".new"), self.identity,
+                          before, mirrors=owner.mirrors, intent=intents[0])
+
+    def test_competing_change_during_mirror_staging_stops_activation(self):
+        from offline import channel_registry
+        owner = self.mirrored()
+        writer = Registry(owner.path, self.identity, owner.receipt, owner.mirrors)
+        original = Registry._history
+
+        def race(candidate, write=False):
+            if write and candidate.mirrors != owner.mirrors:
+                writer.revoke()
+            return original(candidate, write)
+
+        with patch.object(channel_registry.Registry, "_history", race):
+            self.assertRaises(ValueError, owner.replace_mirror, "east", owner.mirrors[0].with_suffix(".new"))
+        self.assertRaisesRegex(ValueError, "inactive", writer.checkpoint)
+
+    def test_joint_loss_cannot_silently_undo_revocation(self):
+        owner = self.mirrored()
+        previous = owner.receipt
+        intents = []
+        owner.retain_intent = intents.append
+        owner.revoke()
+        fresh = owner.path.with_suffix(".fresh")
+        restored = Registry.restore_after_loss(fresh, self.identity, previous, mirrors=owner.mirrors,
+                                               intent=intents[0])
+        self.assertEqual(restored.receipt, owner.receipt)
+        self.assertRaises(ValueError, restored.checkpoint)
+        self.assertRaises(ValueError, restored.recover, self.key)

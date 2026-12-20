@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from hashlib import sha384
 import json
 from pathlib import Path
+from typing import Callable
 import sqlite3
 
 from offline import custody_channel as channel
@@ -21,20 +22,41 @@ def _receipt(identity, rows):
     return sha384(data.encode()).hexdigest()
 
 
+_REPLACEMENTS = ("replace-east", "replace-west")
+
+
+def _revoked(rows):
+    return next(row[1] for row in reversed(rows) if row[1] not in _REPLACEMENTS) == "revoke"
+
+
+def _intent(identity, previous, row):
+    data = json.dumps(["flowaxis-operator-intent-v1", identity, previous, row], separators=(",", ":"))
+    return sha384(data.encode()).hexdigest()
+
+
+def _successor_receipt(identity, previous, rows):
+    if len(rows) < 2 or _receipt(identity, rows[:-1]) != previous:
+        raise ValueError("expected immediate predecessor receipt")
+    _validate_successor(rows)
+    return _receipt(identity, rows)
+
+
 def _validate_successor(rows):
     # The surviving receipt authenticates the prefix. Check the one unpinned event.
     seq, event, fingerprint, pin = rows[-1]
-    _, last, key, previous = rows[-2]
+    _, _, key, previous = rows[-2]
     channel._hex(fingerprint, 96)
     channel._hex(pin, 96)
     if event in ("rotate", "recover"):
         valid = pin == previous and all(row[2] != fingerprint for row in rows[:-1])
-    elif event == "revoke":
+    elif event == "revoke" or event in _REPLACEMENTS:
         valid = pin == previous and fingerprint == key
     else:
         valid = (event in ("prepare", "confirm") and fingerprint == key
                  and all(row[3] != pin for row in rows[:-1]))
-    if not valid or seq != len(rows) or (last == "revoke") != (event == "recover"):
+    if event not in _REPLACEMENTS and _revoked(rows[:-1]) != (event == "recover"):
+        valid = False
+    if not valid or seq != len(rows):
         raise ValueError("invalid operator transition")
 
 
@@ -93,6 +115,13 @@ def _append(db, schemas, row):
         db.execute(f"INSERT INTO {schema}.history VALUES (?,?,?,?)", row)
 
 
+def _copy_history(path, identity, slot, rows):
+    _initialize(path, identity, slot)
+    with _open((path,), identity, (slot,), write=True) as (db, schemas, _):
+        for row in rows:
+            _append(db, schemas, row)
+
+
 _SLOTS = ("operator", "east", "west")
 
 
@@ -102,6 +131,7 @@ class Registry:
     identity: str
     receipt: str
     mirrors: tuple = ()
+    retain_intent: Callable | None = None
 
     @classmethod
     def provision(cls, path, identity, key, checkpoint, *, mirrors=()):
@@ -123,28 +153,57 @@ class Registry:
         if not mirrors:
             raise ValueError("both registry mirrors required")
         with _open(_paths(path, mirrors), identity, _SLOTS) as (_, _, rows):
-            if len(rows) < 2 or _receipt(identity, rows[:-1]) != previous:
-                raise ValueError("expected immediate predecessor receipt")
-            _validate_successor(rows)
-            current = _receipt(identity, rows)
+            current = _successor_receipt(identity, previous, rows)
         return cls(path, identity, current, tuple(mirrors))
 
     @classmethod
     def restore(cls, path, identity, receipt, *, mirrors):
         """Rebuild only the operator file from agreeing mirrors and a trusted current receipt."""
+        return cls._restore(path, identity, receipt, mirrors, None)
+
+    @classmethod
+    def restore_after_loss(cls, path, identity, previous, *, mirrors, intent):
+        """Both the primary and latest receipt are unavailable. Never infer the intent."""
+        return cls._restore(path, identity, previous, mirrors, channel._hex(intent, 96))
+
+    @classmethod
+    def _restore(cls, path, identity, receipt, mirrors, intent):
         if not mirrors:
             raise ValueError("both registry mirrors required")
         _paths(path, mirrors)
         with _open(mirrors, identity, _SLOTS[1:]) as (_, _, rows):
-            if not rows or _receipt(identity, rows) != receipt:
+            if intent is not None:
+                current = _successor_receipt(identity, receipt, rows)
+                if _intent(identity, receipt, rows[-1]) != intent:
+                    raise ValueError("wrong independent operator intent")
+                receipt = current
+            elif not rows or _receipt(identity, rows) != receipt:
                 raise ValueError("stale or foreign registry mirrors")
-            _initialize(path, identity, _SLOTS[0])
-            with _open((path,), identity, _SLOTS[:1], write=True) as (db, schemas, _):
-                for row in rows:
-                    _append(db, schemas, row)
+            _copy_history(path, identity, "operator", rows)
         restored = cls(path, identity, receipt, tuple(mirrors))
         with restored._history():
             return restored
+
+    def replace_mirror(self, slot, fresh_path):
+        """Explicitly fence one failed slot. Never open or overwrite its previous file."""
+        if slot not in _SLOTS[1:] or len(self.mirrors) != 2:
+            raise ValueError("specify east or west")
+        index, survivor = (0, "west") if slot == "east" else (1, "east")
+        targets = list(self.mirrors)
+        if fresh_path.resolve() == targets[index].resolve():
+            raise ValueError("fresh mirror path required")
+        targets[index] = fresh_path
+        _paths(self.path, targets)
+        sources = (self.path, targets[1-index])
+        with _open(sources, self.identity, ("operator", survivor)) as (_, _, rows):
+            if not rows or _receipt(self.identity, rows) != self.receipt:
+                raise ValueError("stale replacement sources")
+            _copy_history(fresh_path, self.identity, slot, rows)
+        replacement = Registry(self.path, self.identity, self.receipt, tuple(targets), self.retain_intent)
+        # Recheck the staged copy and both survivors under the same write lock.
+        with replacement._history(write=True) as rows:
+            rows.append((len(rows)+1, "replace-"+slot, *rows[-1][2:]))
+        return replacement
 
     @contextmanager
     def _history(self, write=False):
@@ -157,14 +216,16 @@ class Registry:
             yield rows
             if write and len(rows) > count:
                 _validate_successor(rows)
+                if self.retain_intent is not None:
+                    self.retain_intent(_intent(self.identity, self.receipt, rows[-1]))
                 _append(db, schemas, rows[-1])
         if write:
             self.receipt = _receipt(self.identity, rows)
 
     @staticmethod
     def _active(rows, key):
-        _, event, fingerprint, checkpoint = rows[-1]
-        if event == "revoke" or (key is not None and _fingerprint(key) != fingerprint):
+        _, _, fingerprint, checkpoint = rows[-1]
+        if _revoked(rows) or (key is not None and _fingerprint(key) != fingerprint):
             raise ValueError("inactive channel key")
         return checkpoint
 
@@ -174,9 +235,9 @@ class Registry:
 
     def _change(self, event, old, new):
         with self._history(write=True) as rows:
-            seq, last, fingerprint, checkpoint = rows[-1]
+            seq, _, fingerprint, checkpoint = rows[-1]
             if event == "recover":
-                if last != "revoke":
+                if not _revoked(rows):
                     raise ValueError("revoke before recovery")
             else:
                 self._active(rows, old)
