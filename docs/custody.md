@@ -230,11 +230,27 @@ The writer can access all three files. Directory separation alone cannot enforce
 
 For a new independent drill, run offline.transfer.provision once in a separate custodian process. Retain its returned identity separately before creating local files. Route a trusted private channel to that custodian alone. Construct Transfer(identity, exchange) with the channel callback and pass transfer= to resumption.provision. Keep this binding when reopening Ledger. The local schema binds the profile. Existing drills retain their original profile.
 
-Only the custodian opens its database. For each request the channel calls offline.transfer.exchange(path, action, identity, seq, previous, tip) and returns the exact five request fields as a tuple after commit. The first previous value is None. The custodian needs no incident data, artifacts, secrets, ledger or supervisor mounts. It serializes writers, retains ordered preparation and confirmation events and permits a read-only check of the latest confirmed receipt.
+Only the custodian opens its database. Forward requests to offline.transfer.exchange(path, action, identity, seq, previous, tip, nonce=None). Echo the supplied fields as a tuple after commit except for the nonce lookup described below. The first previous value is None. The custodian needs no incident data, artifacts, secrets, ledger or supervisor mounts. It serializes writers, retains ordered preparation and confirmation events and permits a read-only check of the latest confirmed receipt.
 
 1. Check the current confirmed receipt before writing. Reserve the exact successor while the local transaction is open. No other successor can advance from that position.
 2. Commit locally, then confirm the reservation. Return the challenge or result only on a matching acknowledgement. Inspection checks the confirmed tip without updating it.
 3. After a lost initial acknowledgement, reconstruct Ledger with the same paths, identity and transfer. Call recover_provision with the original approvers. For later acknowledgements use recover with the original incident and signed evidence. Recovery confirms only a matching reservation or replays its acknowledgement. It cannot create a reservation. An explicit expected_tip remains an exact-state constraint.
-4. If the custodian reserved a receipt but local commit failed, preserve all files and stop. An old local snapshot could also indicate rollback. Never clear the reservation or switch profiles to continue.
+4. If the custodian reserved a receipt but local commit failed, preserve all files. Use the explicit reconciliation procedure below. Never clear the reservation or switch profiles.
 
 This is a synchronous offline protocol. The caller must authenticate and bound the channel. The echoed tuple detects a wrong response but does not authenticate a peer. The model assumes a separately retained custodian database, a trusted supervisor and one active owner. Coordinated rollback of the custodian and local stores, host compromise and hardware power loss remain unqualified.
+
+## Reconcile an outstanding reservation
+
+Keep the original trusted Transfer binding, files and signed evidence. Determine whether the local operation committed using the recovery procedure above. If its acknowledgement was lost after commit, use recover or recover_provision. A timeout alone never authorizes a new reservation.
+
+For a missing local commit, use only the corresponding operation below. Each runs inside the original local transaction and compares the reconstructed receipt with the single pending custodian entry using the read-only reserved request. Identity, sequence, predecessor and successor must match. The local commit precedes confirm. A failed comparison rolls back locally. Once confirmed, even an exact copy of the local predecessor cannot reuse this path.
+
+| Missing commit | Operation | Required evidence |
+| --- | --- | --- |
+| Initial schema | reconcile_provision(ledger, approvers) | Original three empty files, preassigned identity and original decision keys in order |
+| Enrollment | enroll(..., reserved=True) | Signed incident, proposal approvals and roster acceptances, plus the original nonce held by the custodian |
+| Simulated probe | simulate(..., reserved=True) | Same incident and roster, original persisted challenge, release signatures and probe proofs |
+
+Enrollment prepare adds one field, the random challenge nonce. Persist it in the same transaction as the reservation. Upgrade the private channel to forward that sixth field before enrolling. For recovery, the nonce request uses the next sequence, current local tip as predecessor and None as successor. Only a pending entry can return the nonce string. The nonce alone never authorizes a commit. Route nonce, reserved and check to read-only mounts. Keep the original nonce private. No signing keys or incident payloads cross this channel.
+
+Missing evidence, including older reservations without a retained nonce, stays blocked. A read-only reservation match cannot create, replace or clear a receipt. Treat an interrupted reconciliation like the original interruption. Preserve the custodian journal independently of the local backup.

@@ -104,3 +104,7 @@ A separate receipt database advances with the supervisor and enrollment ledger. 
 ## Durable receipt handoff
 
 The independent profile reserves a receipt before local commit and confirms it afterwards. Tests exercise lost initial and enrollment confirmations, a lost final response, a failed local commit after reservation, mismatched acknowledgements, stale snapshots, forks, missing sequences and profile downgrade. The three-file profile remains available. The independent profile assumes trusted channel routing and durable custodian state. An unmatched reservation freezes the drill pending independent reconciliation.
+
+## Outstanding reservations
+
+An explicit recovery path reconstructs bootstrap, enrollment or simulated probe state and compares its receipt with the isolated custodian before committing. Tests cover interrupted preparation, changed evidence, missing or substituted nonces, replay of confirmed receipts, concurrent completion and restoration of all three local files. The channel now forwards a sixth field on enrollment preparation. Older confirmed histories remain readable. Recovery of the custodian itself and independent administration remain open.

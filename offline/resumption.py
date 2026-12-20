@@ -124,9 +124,11 @@ def _uri(path, mode):
 
 
 @contextmanager
-def _transaction(ledger, *, create=False, write=False, recover=False):
+def _transaction(ledger, *, create=False, write=False, recover=False, reserved=False, nonce=None):
     if not isinstance(ledger, Ledger):
         raise ValueError("supervisor anchor required")
+    if reserved and (not write or ledger.transfer is None):
+        raise ValueError("independent reservation required")
     if ledger.transfer is not None and (ledger.identity != ledger.transfer.identity or ledger.custody is None):
         raise ValueError("foreign receipt scope")
     if ledger.custody is None:
@@ -165,25 +167,33 @@ def _transaction(ledger, *, create=False, write=False, recover=False):
                 bound = db.execute("SELECT 1 FROM main.sqlite_schema WHERE name='external_transfer'").fetchone()
                 if bool(bound) != (ledger.transfer is not None):
                     raise ValueError("unexpected transfer profile")
-                if ledger.transfer and not recover:
+                if ledger.transfer and not recover and not reserved:
                     _send(ledger, "check", _delivery(db, ledger))
         yield db
         if write:
             _checkpoint(db)
         if ledger.transfer and (write or recover):
             delivery = _delivery(db, ledger)
-            if write:
-                _send(ledger, "prepare", delivery)
+            if reserved:
+                # Read-only comparison can never create or replace a reservation.
+                _send(ledger, "reserved", delivery)
+            elif write:
+                _send(ledger, "prepare", delivery if nonce is None else (*delivery, nonce))
     # Returning a challenge or result requires the custodian's durable acknowledgement.
     if ledger.transfer and (write or recover):
         _send(ledger, "confirm", delivery)
 
 
-def provision(path, approvers, *, anchor, custody, transfer=None):
-    """Retain the returned identity and anchor location outside ledger backups."""
+def _decision_pins(approvers):
     pins = tuple(key_id(k) for k in approvers)
     if len(pins) != 2 or len(set(pins)) != 2:
         raise ValueError("two decision keys required")
+    return pins
+
+
+def provision(path, approvers, *, anchor, custody, transfer=None):
+    """Retain the returned identity and anchor location outside ledger backups."""
+    pins = _decision_pins(approvers)
     if path.resolve() == anchor.resolve() or anchor.exists():
         raise ValueError("fresh separate supervisor database required")
     if custody.exists() or custody.resolve().parent in (path.resolve().parent, anchor.resolve().parent):
@@ -193,8 +203,22 @@ def provision(path, approvers, *, anchor, custody, transfer=None):
     path.touch(exist_ok=False)
     anchor.touch(exist_ok=False)
     custody.touch(exist_ok=False)
-    with _transaction(ledger, create=True, write=True) as db:
-        if transfer:
+    return _initialize(ledger, pins, reserved=False)
+
+
+def reconcile_provision(ledger, approvers):
+    """Finish only a reserved bootstrap on its original empty files."""
+    if ledger.expected_tip is not None:
+        raise ValueError("initial reservation has no previous tip")
+    return _initialize(ledger, _decision_pins(approvers), reserved=True)
+
+
+def _initialize(ledger, pins, *, reserved):
+    with _transaction(ledger, create=True, write=True, reserved=reserved) as db:
+        if reserved and any(db.execute(f"SELECT 1 FROM {name}.sqlite_schema").fetchone()
+                            for name in ("main", "supervisor", "keeper")):
+            raise ValueError("initial files must be empty")
+        if ledger.transfer:
             db.execute("CREATE TABLE external_transfer(version INTEGER)")
         db.execute("CREATE TABLE supervisor.states(seq INTEGER PRIMARY KEY, digest TEXT NOT NULL)")
         db.execute("CREATE TABLE keeper.receipts(seq INTEGER PRIMARY KEY, tip TEXT NOT NULL)")
@@ -241,19 +265,25 @@ def _verify(message, keys, signatures, domain):
         verify_armor(message, signature, key, domain)
 
 
-def enroll(path, incident, target, roster, approvers, approvals, acceptances):
+def enroll(path, incident, target, roster, approvers, approvals, acceptances, *, reserved=False):
     roster, approvers = tuple(roster), tuple(approvers)
     message = proposal(incident, target, roster, approvers, ledger=path)
     _verify(message, approvers, approvals, ENROLL)
     _verify(message, roster, acceptances, ACCEPT)
     source = incident["trust"]["identity"]
     digest = receipt(message)
-    challenge = _encode(RESUME, digest, secrets.token_hex(32), "synthetic-check-only", path.identity)
-    with _transaction(path, write=True) as db:
+    nonce = None if reserved else secrets.token_hex(32)
+    with _transaction(path, write=True, reserved=reserved, nonce=nonce) as db:
         _authorize(db, approvers)
         if db.execute("SELECT 1 FROM enrollments WHERE source IN (?,?) OR target IN (?,?)",
                       (source, target, source, target)).fetchone():
             raise ValueError("drill identity already used")
+        if reserved:
+            identity, seq, _, previous = _delivery(db, path)
+            nonce = path.transfer.exchange("nonce", identity, seq+1, previous, None)
+            if not isinstance(nonce, str) or not re.fullmatch("[a-f0-9]{64}", nonce):
+                raise ValueError("invalid enrollment nonce")
+        challenge = _encode(RESUME, digest, nonce, "synthetic-check-only", path.identity)
         db.execute("INSERT INTO enrollments VALUES (?,?,?,?)", (source, target, digest, challenge))
     return challenge
 
@@ -273,11 +303,11 @@ def _result(challenge, digest, target, roster, approvers, releases, proofs, iden
     return _encode(PROBE, target, digest, receipt(challenge), "simulated", "source-frozen")
 
 
-def simulate(path, incident, target, roster, approvers, releases, proofs):
+def simulate(path, incident, target, roster, approvers, releases, proofs, *, reserved=False):
     """Consume the persisted challenge once after independent release and a two-role probe."""
     roster, approvers = tuple(roster), tuple(approvers)
     digest = receipt(proposal(incident, target, roster, approvers, ledger=path))
-    with _transaction(path, write=True) as db:
+    with _transaction(path, write=True, reserved=reserved) as db:
         _authorize(db, approvers)
         row = db.execute("SELECT challenge FROM enrollments WHERE digest=?", (digest,)).fetchone()
         if not row or db.execute("SELECT 1 FROM probes WHERE digest=?", (digest,)).fetchone():

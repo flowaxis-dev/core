@@ -381,10 +381,10 @@ class OperatorTests(unittest.TestCase):
         args, votes, accepts = self.prepare_drill(courier)
         ledger = args[0]
 
-        def interrupt(action, identity, seq, previous, tip):
+        def interrupt(action, identity, seq, previous, tip, *extra):
             if action == "confirm" and seq == 2:
                 raise TimeoutError
-            reply = courier.exchange(action, identity, seq, previous, tip)
+            reply = courier.exchange(action, identity, seq, previous, tip, *extra)
             if action == "confirm" and seq == 3:
                 raise TimeoutError
             return reply
@@ -434,3 +434,110 @@ class OperatorTests(unittest.TestCase):
         courier.exchange("confirm", *first)
         self.assertRaises(ValueError, courier.exchange, "prepare", courier.identity, 2, "c"*96, "b"*96)
         self.assertRaises(ValueError, courier.exchange, "prepare", courier.identity, 3, "a"*96, "b"*96)
+
+    def test_reserved_bootstrap_only_on_empty_original_files(self):
+        courier = self.courier()
+        path = self.path / self._testMethodName
+        anchor = path.with_suffix(".anchor")
+        keeper = self.path / "keeper"
+        keeper.mkdir(exist_ok=True)
+        ledger = drill.Ledger(path, anchor, courier.identity, keeper/path.name, transfer=courier)
+        keys = tuple(self.keys[name] for name in self.fresh[-2:])
+
+        def fault(*request):
+            courier.exchange(*request)
+            raise TimeoutError
+
+        with self.assertRaises(TimeoutError):
+            drill.provision(path, keys, anchor=anchor, custody=ledger.custody,
+                            transfer=replace(courier, exchange=fault))
+        self.assertRaises(ValueError, drill.reconcile_provision, ledger, keys[::-1])
+        self.assertEqual(drill.reconcile_provision(ledger, keys), ledger)
+        self.assertRaises(ValueError, drill.reconcile_provision, ledger, keys)
+        self.assertEqual(drill.recover_provision(ledger, keys), ledger)
+
+    def test_reserved_enrollment_and_probe_resume_only_exact_transition(self):
+        courier = self.courier()
+        args, votes, accepts = self.prepare_drill(courier)
+        ledger = args[0]
+        prepared = []
+
+        def fault(*request):
+            response = courier.exchange(*request)
+            if request[0] == "prepare":
+                prepared.append(request)
+                raise TimeoutError
+            return response
+
+        broken = replace(ledger, transfer=replace(courier, exchange=fault))
+        self.assertRaises(ValueError, drill.enroll, *args, votes, accepts, reserved=True)
+        self.assertRaises(TimeoutError, drill.enroll, broken, *args[1:], votes, accepts)
+        self.assertRaises(ValueError, drill.enroll, *args, votes[::-1], accepts, reserved=True)
+
+        def altered(*request):
+            return "0"*64 if request[0] == "nonce" else courier.exchange(*request)
+
+        wrong = replace(ledger, transfer=replace(courier, exchange=altered))
+        self.assertRaises(ValueError, drill.enroll, wrong, *args[1:], votes, accepts, reserved=True)
+        challenge = drill.enroll(*args, votes, accepts, reserved=True)
+        self.assertEqual(json.loads(challenge)[2], prepared[0][5])
+        self.assertEqual(drill.custody_tip(ledger.custody), prepared[0][4])
+        releases = self.sign(challenge, self.fresh[-2:], drill.RESUME)
+        proofs = self.sign(challenge, self.seats[:2], drill.PROBE)
+        self.assertRaises(ValueError, drill.simulate, *args, releases, proofs, reserved=True)
+        self.assertRaises(TimeoutError, drill.simulate, broken, *args[1:], releases, proofs)
+        self.assertRaises(ValueError, drill.simulate, *args, releases[::-1], proofs, reserved=True)
+        self.assertRaises(ValueError, drill.simulate, *args, releases, proofs)
+        result = drill.simulate(*args, releases, proofs, reserved=True)
+        self.assertEqual(drill.custody_tip(ledger.custody), prepared[1][4])
+        self.assertEqual(drill.recover(*args, votes, accepts, releases, proofs), result)
+        self.assertRaises(ValueError, drill.simulate, *args, releases, proofs, reserved=True)
+        self.assertRaises(ValueError, courier.exchange, "reserved", *prepared[1][1:])
+
+    def test_reserved_cannot_fill_missing_nonce_or_change_it(self):
+        courier = self.courier()
+        req = (courier.identity, 1, None, "a"*96)
+        courier.exchange("prepare", *req)
+        self.assertRaises(ValueError, courier.exchange, "nonce", *req[:3], None)
+        self.assertRaises(ValueError, courier.exchange, "prepare", *req, "b"*64)
+        courier.exchange("confirm", *req)
+        nxt = (courier.identity, 2, req[3], "c"*96)
+        courier.exchange("prepare", *nxt, "d"*64)
+        self.assertRaises(ValueError, courier.exchange, "prepare", *nxt, "e"*64)
+        self.assertRaises(ValueError, courier.exchange, "reserved", *req)
+        self.assertRaises(ValueError, courier.exchange, "nonce", courier.identity, 2, "0"*96, None)
+        self.assertEqual(courier.exchange("nonce", *nxt[:3], None), "d"*64)
+
+    def test_concurrent_reserved_completion_rejects_restored_predecessor(self):
+        courier = self.courier()
+        args, votes, accepts = self.prepare_drill(courier)
+        ledger = args[0]
+        challenge = drill.enroll(*args, votes, accepts)
+        releases = self.sign(challenge, self.fresh[-2:], drill.RESUME)
+        proofs = self.sign(challenge, self.seats[:2], drill.PROBE)
+        stale = replace(ledger, path=ledger.path.with_suffix(".before"), anchor=ledger.anchor.with_suffix(".old"),
+                        custody=ledger.custody.with_suffix(".old"))
+        for name in ("path", "anchor", "custody"):
+            shutil.copyfile(getattr(ledger, name), getattr(stale, name))
+
+        def stop(*request):
+            reply = courier.exchange(*request)
+            if request[0] == "prepare":
+                raise TimeoutError
+            return reply
+
+        broken = replace(ledger, transfer=replace(courier, exchange=stop))
+        self.assertRaises(TimeoutError, drill.simulate, broken, *args[1:], releases, proofs)
+
+        def complete(_):
+            try:
+                return drill.simulate(*args, releases, proofs, reserved=True)
+            except ValueError as error:
+                self.assertIn("consumed", str(error))
+
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(complete, range(2)))
+        self.assertEqual(results.count(None), 1)
+        with self.assertRaisesRegex(ValueError, "divergent receipt"):
+            drill.simulate(stale, *args[1:], releases, proofs, reserved=True)
+        self.assertIn(drill.recover(*args, votes, accepts, releases, proofs), results)
