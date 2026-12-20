@@ -4,6 +4,9 @@ from io import StringIO
 import json
 from pathlib import Path
 import secrets
+import shutil
+import sqlite3
+from contextlib import closing
 import socket
 import tempfile
 import unittest
@@ -245,3 +248,92 @@ class CustodianTests(unittest.TestCase):
         self.assertEqual(owners.count(None), 1)
         self.assertEqual(next(owner for owner in owners if owner).checkpoint(), self.pin)
         self.assertRaises(ValueError, registry.checkpoint)
+
+    def mirrored(self):
+        paths = tuple(self.path.parent / name / "db" for name in ("operator", "east", "west"))
+        for path in paths:
+            path.parent.mkdir()
+        return Registry.provision(paths[0], self.identity, self.key, self.pin, mirrors=paths[1:])
+
+    def test_lost_receipt_after_rotation_then_revocation(self):
+        owner = self.mirrored()
+        self.send(*self.request, registry=owner)
+        previous = owner.receipt
+        successor = secrets.token_bytes(32)
+        owner.rotate(self.key, successor)
+        restored = Registry.recover_receipt(owner.path, self.identity, previous, mirrors=owner.mirrors)
+        self.assertEqual(restored.receipt, owner.receipt)
+        self.assertRaises(ValueError, restored.serve, None, None, self.key, self.path)
+        self.key = successor
+        restored.revoke()
+        revoked = Registry.recover_receipt(owner.path, self.identity, owner.receipt, mirrors=owner.mirrors)
+        self.assertRaises(ValueError, revoked.checkpoint)
+        self.assertRaises(ValueError, Registry.recover_receipt, owner.path, self.identity, previous,
+                          mirrors=owner.mirrors)
+        self.key = secrets.token_bytes(32)
+        revoked.recover(self.key)
+        self.send("confirm", *self.request[1:5], registry=revoked)
+        self.assertEqual(revoked.checkpoint(), sha384(transfer.snapshot(self.path, self.identity)).hexdigest())
+
+    def test_coordinated_rollback_of_custodian_operator_receipt_and_one_mirror(self):
+        owner = self.mirrored()
+        self.send(*self.request, registry=owner)
+        old = owner.receipt
+        paths = (self.path, owner.path, *owner.mirrors)
+        copies = tuple(p.with_suffix(".old") for p in paths)
+        for original, copy in zip(paths, copies):
+            shutil.copyfile(original, copy)
+        self.send("confirm", *self.request[1:5], registry=owner)
+        self.path = copies[0]
+        for mirrors in (owner.mirrors, (copies[2], owner.mirrors[1]), (owner.mirrors[0], copies[3])):
+            stale = Registry(copies[1], self.identity, old, mirrors)
+            with self.assertRaisesRegex(ValueError, "diverge"):
+                stale.serve(None, None, self.key, self.path)
+            self.assertRaises(ValueError, stale.revoke)
+            self.assertRaises(ValueError, Registry.recover_receipt, stale.path, self.identity, old,
+                              mirrors=mirrors)
+        stale = Registry(copies[1], self.identity, owner.receipt, copies[2:])
+        self.assertRaises(ValueError, stale.checkpoint)
+
+    def test_missing_swapped_or_omitted_registry_mirrors(self):
+        owner = self.mirrored()
+        for mirrors in ((), owner.mirrors[:1], owner.mirrors[::-1], (owner.mirrors[0],)*2,
+                        (self.other, owner.mirrors[1])):
+            self.assertRaises(ValueError, Registry(owner.path, self.identity, owner.receipt, mirrors).checkpoint)
+            self.assertRaises(ValueError, Registry.recover_receipt, owner.path, self.identity, owner.receipt,
+                              mirrors=mirrors)
+        self.assertFalse(self.other.exists())
+
+    def test_restore_operator_preserves_pending_and_refuses_stale_receipt(self):
+        owner = self.mirrored()
+        initial = owner.receipt
+        self.send(*self.request, registry=owner)
+        fresh = owner.path.with_suffix(".replacement")
+        self.assertRaises(ValueError, Registry.restore, fresh, self.identity, initial, mirrors=owner.mirrors)
+        self.assertFalse(fresh.exists())
+        self.assertRaises(FileExistsError, Registry.restore, owner.path, self.identity, owner.receipt,
+                          mirrors=owner.mirrors)
+        restored = Registry.restore(fresh, self.identity, owner.receipt, mirrors=owner.mirrors)
+        self.assertEqual(self.send("nonce", self.identity, 1, None, None, registry=restored), "b"*64)
+        self.send("confirm", *self.request[1:5], registry=restored)
+        self.assertRaises(ValueError, owner.checkpoint)
+
+    def test_last_mirror_failure_rolls_back_all_registry_writes(self):
+        owner = self.mirrored()
+        before = owner.receipt
+        with closing(sqlite3.connect(owner.mirrors[-1])) as db, db:
+            db.execute("CREATE TRIGGER stop BEFORE INSERT ON history BEGIN SELECT RAISE(ABORT,'fault'); END")
+        self.assertRaises(sqlite3.IntegrityError, owner.revoke)
+        self.assertEqual(owner.receipt, before)
+        self.assertEqual(owner.checkpoint(), self.pin)
+        self.assertRaises(ValueError, Registry.recover_receipt, owner.path, self.identity, before,
+                          mirrors=owner.mirrors)
+
+    def test_matching_but_invalid_successor_cannot_reactivate_revoked_key(self):
+        owner = self.mirrored()
+        owner.revoke()
+        for path in (owner.path, *owner.mirrors):
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("INSERT INTO history SELECT 3,'recover',fingerprint,checkpoint FROM history WHERE seq=2")
+        with self.assertRaisesRegex(ValueError, "invalid operator transition"):
+            Registry.recover_receipt(owner.path, self.identity, owner.receipt, mirrors=owner.mirrors)

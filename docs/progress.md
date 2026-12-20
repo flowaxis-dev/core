@@ -116,3 +116,7 @@ Logical snapshots preserve the exact ordered reservations, confirmations and enr
 ## Channel key lifecycle and checkpoint retention
 
 An operator-owned SQLite history retains the active key fingerprint and the authenticated custodian checkpoint. The pipe binds both endpoints to the pinned history receipt. Tests cover rotation with a pending enrollment, revocation, out-of-band replacement, retired keys, stale or missing history, concurrent rotation, unbound greetings and a lost acknowledgement followed by rotation. Independent administration, automatic recovery of a lost operator receipt and host-level isolation remain open.
+
+## Operator receipt reconciliation and coordinated rollback
+
+A mirrored channel registry checks two role-bound copies on each operation. Tests cover one missing receipt after rotation or revocation, rollback of the custodian and operator with an old receipt and either mirror, failure of the last insert, lost primary recovery, profile downgrade and a matching but illegal successor. Existing single-file drills retain their original inspection path. The three files share a trusted local writer. Replacing a lost mirror and independent administration remain open.

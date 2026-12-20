@@ -62,3 +62,5 @@ Reconcile only exact pending receipts with the original signed inputs. Preserve 
 For custodian recovery use only a fresh path, a pinned identity and an independently retained latest snapshot digest. Keep snapshots private. Use offline.custody_channel with a dedicated ephemeral test key and fresh pipes. Never send bootstrap, backup, restore or keys over the data channel. No fallback after authentication failure.
 
 Use offline.channel_registry.Registry on both ends of managed custody pipes. Keep its writer outside the custodian. Pin its latest receipt separately from snapshots and the registry. Do not derive the expected receipt from restored files. Fence old workers before key changes and never downgrade a managed connection.
+
+For mirrored registries keep operator, east and west in separate backup sets with fixed roles. Require all three histories for lost receipt recovery and the independently retained immediate predecessor. Never vote, auto-repair, reuse a restored primary or switch to the unmirrored profile. Rebuild a lost primary only on a fresh path from both mirrors and the latest trusted receipt.

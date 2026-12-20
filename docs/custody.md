@@ -277,7 +277,7 @@ For new managed drills, a trusted operator calls offline.channel_registry.Regist
 
 Give the supervisor exclusive write access and expose the operator history read-only to the custodian. Both processes must see the same current history and honor SQLite locking. Use rollback journals on local storage. Bind Transfer.exchange to registry.call(reader, writer, key, *request) using a fresh private pipe and a transport deadline. The custodian uses registry.serve(reader, writer, key, database_path). Both ends bind the authenticated conversation to the same identity and registry receipt. Never expose the older direct pipe as a fallback.
 
-The supervisor serializes calls and key changes. A changed authenticated checkpoint is appended before the call returns. Read-only operations leave the receipt unchanged. Retain the new registry.receipt durably before releasing the result. Preserve the exact outstanding request across faults. After losing a channel reply, retry that request with the active key. If the registry committed but external receipt retention is uncertain, freeze and reconcile independently. Never adopt a receipt from the file under review. Use registry.checkpoint() as the expected digest for custodian restoration.
+The supervisor serializes calls and key changes. A changed authenticated checkpoint is appended before the call returns. Read-only operations leave the receipt unchanged. Retain the new registry.receipt durably before releasing the result. Preserve the exact outstanding request across faults. After losing a channel reply, retry that request with the active key. If the registry committed but external receipt retention is uncertain, freeze and use the mirrored procedure below only if that profile was enrolled. Never adopt a receipt from the file under review. Use registry.checkpoint() as the expected digest for custodian restoration.
 
 | Operator action | Required state | Effect |
 | --- | --- | --- |
@@ -286,3 +286,19 @@ The supervisor serializes calls and key changes. A changed authenticated checkpo
 | recover(successor) | Revoked state and a previously unused key | Resume with the same custodian identity and checkpoint |
 
 Fence all previous workers and distribute fresh keys to both endpoints outside the pipe. These are trusted local operator methods. Filesystem access to the registry writer is privileged. A shared key alone does not grant access to the writer. Revocation cannot undo actions taken before compromise was detected. The journal checks the complete bounded history against its retained receipt. Rolling back every copy including that receipt or controlling the host remains outside the model.
+
+## Recover a lost operator receipt
+
+For new mirrored drills pass mirrors=(east_path, west_path) to Registry.provision. Use three different directories and separate backup sets on storage supporting SQLite rollback journals and locking. Pin the identity, ordered paths and initial receipt independently. Supply the same ordered pair to Registry on both ends. Only the operator writes. The custodian receives the three files read-only. Earlier single-file enrollments cannot be retrofitted by copying their contents.
+
+Each file records its identity and fixed role. The operator verifies full agreement before each operation. Changes append to all three histories in the same attached-database transaction with full synchronization. An unavailable or divergent copy freezes the channel. Never choose a majority, a newer timestamp or a different profile.
+
+Fence other workers and preserve the files and journals. Choose the recovery operation according to the evidence still available.
+
+| Surviving evidence | Procedure |
+| --- | --- |
+| Last receipt missing after one committed event | Use Registry.recover_receipt(path, identity, previous, mirrors=pair) with the independently retained immediate predecessor. Require all three complete histories to agree, verify the prefix and validate the single successor. Save the returned receipt independently before resuming. This read-only operation preserves revocation. |
+| Primary lost or corrupt, current receipt retained | Use Registry.restore(fresh_path, identity, receipt, mirrors=pair). Both mirrors must agree and match the latest trusted receipt. The operator rebuilds only the primary, verifies it against both mirrors and leaves the previous file fenced. |
+| Missing initial receipt, multiple uncertain events, lost mirror or simultaneous loss of primary and latest receipt | Preserve evidence and stop for independent review. No automatic repair or re-enrollment. |
+
+The mirrored profile detects a coordinated restore of the custodian, operator, receipt and one mirror while the other mirror remains current. A current external receipt also rejects a matching older set. Complete rollback of all files and all independent references cannot be distinguished from a historical state by these files alone. The offline model assumes a trusted writer and operator-controlled paths. It does not provide administrative independence or protection against a hostile host.
