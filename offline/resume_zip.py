@@ -46,7 +46,16 @@ def choose(event, env):
     return dict(result, origin=origin)
 
 
-def snapshot(current):
+def live_tip(branch):
+    ref = json.loads(subprocess.check_output(
+        ["gh", "api", f"repos/{PROJECT}/git/ref/heads/{branch}"], timeout=30))
+    sha = ref["object"]["sha"]
+    if not re.fullmatch("[0-9a-f]{40}", sha):
+        raise ValueError("invalid branch tip")
+    return sha
+
+
+def snapshot(current, *, protected=None):
     feature, release, main = [pull(name) for name in (FEATURE, STAGES[FEATURE], STAGES[STAGES[FEATURE]])]
     if (len({p["number"] for p in (feature, release, main)}) != 3
             or feature["number"] != current["number"]
@@ -54,18 +63,17 @@ def snapshot(current):
                    for k in ("head", "base"))):
         raise ValueError("Feature changed")
     # GitHub can report an earlier base on an open draft after its parent advances.
-    for ref in (feature["base"], feature["head"], release["head"], main["head"]):
-        live = json.loads(subprocess.check_output(
-            ["gh", "api", f"repos/{PROJECT}/git/ref/heads/{ref['ref']}"], timeout=30))
-        if live["object"]["sha"] != ref["sha"]:
+    base, tip = protected or (feature["base"]["sha"], feature["base"]["sha"])
+    target = dict(feature["base"], sha=tip)
+    for ref in (target, feature["head"], release["head"], main["head"]):
+        if live_tip(ref["ref"]) != ref["sha"]:
             raise ValueError("branch moved during resumption")
     for parent, child in ((feature, release), (release, main)):
         anchor = link(parent, child, advanced=True)
-        base = feature["base"]["sha"]
         if anchor == base or git("merge-base", anchor, base) != base:
             raise ValueError("unrelated draft")
     return [(p["number"], base["sha"], p["head"]["sha"]) for p, base in
-            ((feature, feature["base"]), (release, feature["head"]), (main, release["head"]))]
+            ((feature, target), (release, feature["head"]), (main, release["head"]))]
 
 
 def resume(pr, env):

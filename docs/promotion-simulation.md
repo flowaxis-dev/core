@@ -2,13 +2,23 @@
 
 These workflow_call entrypoints run Core's synthetic scenarios on the pull request candidate. The jobs have contents read permission. They do not subscribe to branch pushes, create GitHub releases, write tags, request credentials or contact AWS. Run them only as library checks in this repository.
 
+## Isolated protected base advances
+
+The protected-lambda workflow listens for a push to main or the open foundation PR's release/X.Y.Z branch. It runs from the pushed protected revision with read-only contents, Actions and PR permissions. The workflow must already exist on that branch. A draft PR cannot activate the protected push trigger.
+
+An existing branch must advance from the reported before SHA to the live event SHA. Creation, deletion, force pushes, retries, unrelated release lines and changes to delivery inputs anywhere in the push fail closed or are skipped. The protected checkout must match the original Feature delivery inputs, including the Go example, OpenTofu, locks, contracts, tooling and build workflows. A different application version needs its own qualification and compatible checkout.
+
+Selection reads the successful handoff for the unchanged Feature head and checks the original candidate against its historical base. The reported release base may lag only between that fork and the live target. The receiver binds both protected tips, all three drafts, the original producer, artifact, digest, triggering range and run to a receipt. After downloading the exact raw ZIP, Release and Main independently recheck the selection. Main requires the fresh Release receipt and compares the Lambda fixture tree before simulated PROD readback. A concurrent advance invalidates stale evidence. No PR code is checked out by this workflow. No build, upload, tag, credential exchange or cloud call occurs during promotion.
+
+The Feature receiver also exercises both push shapes in an isolated temporary Git repository with the verified ZIP. Its push metadata and upstream API responses are simulated. It runs the delivery model and verifies actual ZIP bytes. This covers the rehearsal without moving a protected branch.
+
 ## Automatic resumption after Feature advances
 
 On synchronization of the internal offline-foundation draft, the handoff checks the full first-parent range. Any delivery input change, even in the middle of the push, qualifies the tested tip using the exact successful producer and its downloaded ZIP. If inputs stayed unchanged, a unique successful receipt from the previous head must identify the original producer revision. Missing, expired or inconsistent evidence stops the run. No regression rebuild can replace a lost ZIP.
 
 The resume-stack job runs on a separate runner and downloads that original artifact by ID. It checks all four branch tips directly, tolerates a reported draft base only between the fork point and the live parent, checks all three PR links and inspects every downstream commit since the respective fork point. Only rehearsal Markdown may diverge. It executes the current Feature candidate and never runs code from the old drafts. Release and Main are sequential simulations on this runner. The Release receipt binds all three PR numbers, heads, bases, producer, artifact, digest, executor, run and candidate. Main repeats validation and requires the same receipt before simulated PROD readback. Older checks on the two documentation PRs remain historical.
 
-This event handles a linear advance of Feature, which is the base of the Release draft. It neither updates Git refs nor integrates a protected branch. A protected base change alone does not trigger this path. The hosted retention clock still starts with the original producer.
+This event handles a linear advance of Feature, which is the base of the Release draft. It neither updates Git refs nor integrates a protected branch. An isolated protected advance has its own push workflow above. The hosted retention clock still starts with the original producer.
 
 ## Stacked drafts
 

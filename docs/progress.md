@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## Isolated base resumption
+
+The protected push receiver selects the original successful Feature qualification without waiting for a Feature update. It verifies the live heads, checks the original candidate parentage against the fork, then rechecks both stages. The PR runs a disposable Git rehearsal for each target with the transferred ZIP. Real protected refs remain untouched.
+
 ## Receipt portability
 
 Read GitHub logs as UTF-8 on every host. The Windows default encoding failed on a real Actions log during an independent receipt check. This change only affects log reading and preserves the qualified ZIP.

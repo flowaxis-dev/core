@@ -98,3 +98,5 @@ For the foundation draft preserve the ZIP from the tested tip of the last input-
 Keep the stacked rehearsal read-only. Require two linear commits or more per downstream draft, limited to docs/rehearsal Markdown. Check the live PR links twice and require the exact upstream receipts. No pushes to protected targets or synthetic approvals outside the simulator.
 
 The foundation receiver resumes the draft simulations on Feature synchronization. Preserve exact first-attempt evidence, the previous origin on stable inputs, read-only jobs and draft history checks. Never execute an older draft tree. Inspect resume-stack separately from the historical downstream PR checks.
+
+Keep protected-lambda.yml read-only and restricted to protected pushes. Never run PR code on a protected push. Check the historical candidate base separately from live tips and bind both tips to the Release receipt. Keep the isolated ZIP rehearsal on resume-stack. A PR run cannot certify activation on protected branches.

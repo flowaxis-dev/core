@@ -41,3 +41,5 @@ The [independent Lambda ZIP receiver](docs/custody.md#independent-actions-receiv
 On a Feature advance, [automatic resumption](docs/promotion-simulation.md#automatic-resumption-after-feature-advances) qualifies the tested tip when delivery inputs change. Other advances preserve the original ZIP for up to seven days. Check both receive-lambda and resume-stack before accepting the simulation.
 
 [Stacked draft PRs](docs/promotion-simulation.md#stacked-drafts) exercise independent Release and Main receivers. Both download the same original Lambda ZIP without building it.
+
+[Protected base resumption](docs/promotion-simulation.md#isolated-protected-base-advances) verifies the retained ZIP after an isolated compatible push to main or the active release branch. The PR exercises both cases with temporary Git histories.

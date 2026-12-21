@@ -58,7 +58,7 @@ class ResumeTests(unittest.TestCase):
     def test_live_head_drift_blocks_both_stages(self):
         drafts = [self.pr, dict(self.pr, number=2), dict(self.pr, number=3)]
         with (patch.object(flow, "pull", side_effect=drafts),
-              patch.object(flow.subprocess, "check_output", return_value='{"object":{"sha":"moved"}}')):
+              patch.object(flow.subprocess, "check_output", return_value='{"object":{"sha":"1111111111111111111111111111111111111111"}}')):
             self.assertRaisesRegex(ValueError, "branch moved", flow.snapshot, self.pr)
 
     def test_read_only_job_has_no_build(self):

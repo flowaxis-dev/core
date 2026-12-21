@@ -57,8 +57,8 @@ def previous(event, env):
     return result
 
 
-def qualified(pr, feature, receiver, current=None):
-    base = pr["base"]["sha"]
+def qualified(pr, feature, receiver, current=None, *, historical_base=None):
+    base = historical_base or pr["base"]["sha"]
     # The PR association follows its current head. The producer run keeps its original SHA.
     run = producer(api(f"runs?event=pull_request&head_sha={feature}&per_page=100"),
                    pr, receiver, source_head=feature)
