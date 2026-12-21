@@ -1,8 +1,12 @@
 # Engineering checkpoint
 
+## Receipt portability
+
+Read GitHub logs as UTF-8 on every host. The Windows default encoding failed on a real Actions log during an independent receipt check. This change only affects log reading and preserves the qualified ZIP.
+
 ## First resumed qualification
 
-[Feature checks](https://github.com/flowaxis-dev/core/actions/runs/50700363060) at c756bf8 qualified ZIP 17396530067. The [resumption](https://github.com/flowaxis-dev/core/actions/runs/50700363031) checked the live Feature branch against the earlier draft fork and verified the same receipt in both stages, including simulated PROD readback. The intermediate run for eda7ff7 was superseded. The next documentation-only change exercises reuse.
+[Feature checks](https://github.com/flowaxis-dev/core/actions/runs/50700363060) at c756bf8 qualified ZIP 17396530067. The [resumption](https://github.com/flowaxis-dev/core/actions/runs/50700363031) checked the live Feature branch against the earlier draft fork and verified the same receipt in both stages, including simulated PROD readback. The intermediate run for eda7ff7 was superseded. The [documentation-only cycle](https://github.com/flowaxis-dev/core/actions/runs/50700878992) at bb9bd37 retained 17396530067 with a fresh receipt. Regression artifact 17395699832 remained separate.
 
 ## Automatic draft resumption
 

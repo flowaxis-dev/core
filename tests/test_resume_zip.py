@@ -41,8 +41,9 @@ class ResumeTests(unittest.TestCase):
             for log in ("", line*2, line.replace(self.before, self.head)):
                 with patch.object(flow.subprocess, "check_output", return_value=log):
                     self.assertRaises(ValueError, flow.previous_origin, *args)
-            with patch.object(flow.subprocess, "check_output", return_value=line):
+            with patch.object(flow.subprocess, "check_output", return_value=line) as logs:
                 self.assertEqual(flow.previous_origin(*args), self.origin)
+                self.assertEqual(logs.call_args.kwargs["encoding"], "utf-8")
 
     def test_stale_release_receipt_stops_before_simulation(self):
         values = dict(producer=12, artifact=22, digest="f"*64)

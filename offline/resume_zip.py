@@ -17,7 +17,7 @@ def previous_origin(pr, before, receiver):
     if not run:
         raise ValueError("missing previous successful handoff")
     log = subprocess.check_output(["gh", "run", "view", str(run["id"]), "-R", PROJECT, "--log"],
-                                  text=True, timeout=90)
+                                  encoding="utf-8", timeout=90)
     origin, = re.findall(r" Selected Lambda origin ([0-9a-f]{40}) " + before + r"$", log, re.M)
     return origin
 

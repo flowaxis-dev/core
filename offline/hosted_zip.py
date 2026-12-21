@@ -81,7 +81,7 @@ def evidence(run, pr, revision, *, ref='HEAD'):
     jobs = api(f"runs/{source}/attempts/1/jobs?per_page=100")["jobs"]
     preview, = [j for j in jobs if j["name"] == PREVIEW and j["conclusion"] == "success"]
     log = subprocess.check_output(["gh", "run", "view", str(source), "-R", PROJECT,
-                                   "--job", str(preview["id"]), "--log"], text=True, timeout=90)
+                                   "--job", str(preview["id"]), "--log"], encoding="utf-8", timeout=90)
     record, = [json.loads(line.split("FLOWAXIS_EVIDENCE ", 1)[1]) for line in log.splitlines()
                if line.startswith(PREVIEW + "\t") and "FLOWAXIS_EVIDENCE {" in line]
     now = int(time.time())

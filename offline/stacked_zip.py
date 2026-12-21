@@ -50,7 +50,7 @@ def receipt(pr, receiver, workflow, expected):
     if not run:
         raise ValueError("upstream check unavailable")
     log = subprocess.check_output(["gh", "run", "view", str(run["id"]), "-R", PROJECT, "--log"],
-                                  text=True, timeout=90)
+                                  encoding="utf-8", timeout=90)
     if sum(line.endswith(" " + expected) for line in log.splitlines()) != 1:
         raise ValueError("missing or ambiguous upstream receipt")
 
