@@ -15,14 +15,14 @@ Item 01 · Same-event recovery implemented in the offline receiver. Acceptance r
 | P0 | Docker validation | PR #1 Buildx | Real Docker build, failure and skip tests |
 | P0 | OpenTofu and AWS adapters | F5 integrated in PR #1 | Keep synthetic authorization and state separate from operational gates |
 | P0 | Release/Main | F6 simulation with seven-day original Feature ZIP across cycles and distinct revisions in PR #1 | Qualify event provenance and durable evidence before real promotion |
-| P0 | Governance and versioning | F7 candidate in review | PR origin checks, identity, protected tags and checks |
+| P0 | Governance and versioning | F7 integrated into release/0.1.0 and main on 2026-12-21 | PR origin checks, identity, protected tags and checks |
 | P0 | Integrated MVP | Offline in PR #1 | Transfer the original Go ZIP across runners and independent PR workflows, validate OpenTofu, recover and promote exact bytes, exercise rollback |
 | Later | Optional IAM bootstrap | Offline preview | Independent authorization and testing |
 | P1 | Python, Terraform | Feature candidate | Qualify independent ZIP evidence and reviewed provider-free validation |
 | P2 | Other runtimes/clouds | Independent previews | Independent contract and integration tests |
 
 No major tag will be released until the corresponding compatibility and integration gates pass.
-F7 in review — validate the exact merge candidate and secret scan before enabling required checks.
+F7 integrated on 2026-12-21. The protected-lambda rehearsal fails closed on the integrating pushes by design. No tag, release or cloud operation. F8 cloud pilot cancelled in favour of offline tests.
 
 - Offline qualification in PR #1 covers OCI manifest reproducibility and signed comparison across runs. Protected signing, storage, registry readback and live approval remain separate gates.
 
