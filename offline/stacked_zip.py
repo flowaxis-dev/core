@@ -24,15 +24,18 @@ def pull(branch):
     return pr
 
 
-def link(parent, child):
+def link(parent, child, *, advanced=False):
     base, head = parent["head"]["sha"], child["head"]["sha"]
-    span = f"{base}..{head}"
     if (child["base"]["ref"] != parent["head"]["ref"] or child["base"]["sha"] != base
-            or STAGES[parent["head"]["ref"]] != child["head"]["ref"]
-            or git("merge-base", base, head) != base or git("rev-list", "--merges", span)
+            or STAGES[parent["head"]["ref"]] != child["head"]["ref"]):
+        raise ValueError("draft base changed")
+    anchor = git("merge-base", base, head)
+    span = f"{anchor}..{head}"
+    if ((not advanced and anchor != base) or git("rev-list", "--merges", span)
             or int(git("rev-list", "--count", span)) < 2
             or git("log", "-1", "--format=%H", span, "--", ".", ":(exclude)docs/rehearsal/*.md")):
-        raise ValueError("expected a linear documentation-only draft on the exact parent")
+        raise ValueError("expected a linear documentation-only draft")
+    return anchor
 
 
 def receipt(pr, receiver, workflow, expected):

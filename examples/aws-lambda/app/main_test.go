@@ -13,3 +13,9 @@ func TestMissingName(t *testing.T) {
 		t.Fatal("empty name accepted")
 	}
 }
+
+func TestNullByte(t *testing.T) {
+	if _, err := greet("Ada\x00Lovelace"); err == nil {
+		t.Fatal("null byte accepted")
+	}
+}
