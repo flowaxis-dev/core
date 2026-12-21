@@ -15,11 +15,18 @@ class GovernanceTests(unittest.TestCase):
         self.assertEqual(MATRIX["schema"], "v1")
         self.assertEqual(MATRIX["status"], "candidate")
         self.assertEqual(MATRIX["entrypoints"], {"feature": "read-only", "release": "simulation", "main": "simulation"})
-        self.assertEqual({p["example"] for p in MATRIX["profiles"]}, {"aws-ecs", "aws-lambda", "aws-python"})
+        scopes = {"aws-ecs": "build-only", "aws-lambda": "simulated-delivery",
+                  "aws-python": "simulated-delivery"}
+        self.assertCountEqual([p["example"] for p in MATRIX["profiles"]], list(scopes))
+        self.assertEqual(set(MATRIX["tools"]), {"go", "opentofu", "python", "terraform"})
+        self.assertEqual(set(MATRIX["adapters"]), {"runtime-go", "iac-opentofu", "cloud-aws",
+                                                   "runtime-python", "iac-terraform"})
         for row in MATRIX["profiles"]:
+            self.assertEqual(row["scope"], scopes[row["example"]])
             root = ROOT / "examples" / row["example"]
             data = yaml.safe_load((root / "pipeline.yaml").read_bytes())
             result = prepare(root, "feature/compatibility")
+            self.assertEqual(data["deployment"]["provider"], "aws")
             self.assertEqual(data["schema"], MATRIX["schema"])
             self.assertEqual(data["deployment"]["service"], row["service"])
             self.assertEqual(data["runtime"]["version"], MATRIX["tools"][row["language"]])
@@ -27,11 +34,53 @@ class GovernanceTests(unittest.TestCase):
             for key in ("arch", "kind", "language", "engine"):
                 self.assertEqual(row[key], result[key])
         wf = yaml.safe_load((ROOT / ".github/workflows/feature.yml").read_bytes())
+        seen = set()
         for job in wf["jobs"].values():
             for step in job["steps"]:
                 for option, tool in [("go-version", "go"), ("tofu_version", "opentofu"), ("terraform_version", "terraform"), ("python-version", "python")]:
                     if option in step.get("with", {}):
+                        seen.add(tool)
                         self.assertEqual(step["with"][option], MATRIX["tools"][tool])
+        self.assertEqual(seen, set(MATRIX["tools"]))
+
+    def test_candidate_profiles_match_release_checks(self):
+        jobs = yaml.safe_load((ROOT / ".github/workflows/check.yml").read_bytes())["jobs"]
+        feature = "./.github/workflows/feature.yml"
+        calls = {name for name, job in jobs.items() if job.get("uses") == feature}
+        self.assertEqual(calls, {"lambda-feature", "integration"})
+        for name in calls:
+            self.assertEqual(jobs[name]["if"], "startsWith(github.base_ref, 'release/')")
+        integration = jobs["integration"]
+        self.assertEqual(integration["with"]["fixture"], "${{ matrix.fixture }}")
+        fixtures = [jobs["lambda-feature"]["with"]["fixture"], *integration["strategy"]["matrix"]["fixture"]]
+        self.assertCountEqual(fixtures, ["examples/" + row["example"] for row in MATRIX["profiles"]])
+
+    def test_review_gate_covers_all_library_jobs(self):
+        jobs = yaml.safe_load((ROOT / ".github/workflows/check.yml").read_bytes())["jobs"]
+        gate = jobs.pop("flowaxis-merge")
+        self.assertCountEqual(gate["needs"], list(jobs))
+        self.assertEqual(gate["if"], "always()")
+        self.assertEqual(gate["permissions"], {})
+        self.assertEqual(gate["steps"][0]["env"]["RESULTS"], "${{ toJSON(needs) }}")
+        self.assertEqual(jobs["review"]["uses"], "./.github/workflows/review.yml")
+        self.assertEqual(jobs["review"]["permissions"], {"contents": "read"})
+
+    def test_adapter_repositories_and_simulation_versions(self):
+        feature = yaml.safe_load((ROOT / ".github/workflows/feature.yml").read_bytes())
+        setup = yaml.safe_load((ROOT / ".github/actions/simulation/action.yml").read_bytes())
+        for steps, expected in (
+            ([s for job in feature["jobs"].values() for s in job["steps"]],
+             {"core", "runtime-go", "runtime-python", "iac-opentofu"}),
+            (setup["runs"]["steps"], {"cloud-aws", "iac-opentofu", "runtime-go", "runtime-python"}),
+        ):
+            repos = {s["with"]["repository"] for s in steps if "repository" in s.get("with", {})}
+            self.assertEqual(repos, {"flowaxis-dev/" + name for name in expected})
+        self.assertIn("flowaxis-dev/iac-terraform@" + MATRIX["adapters"]["iac-terraform"],
+                      [s.get("uses") for s in feature["jobs"]["validate"]["steps"]])
+        for tool in ("go", "python"):
+            versions = [s["with"][tool + "-version"] for s in setup["runs"]["steps"]
+                        if tool + "-version" in s.get("with", {})]
+            self.assertEqual(versions, [MATRIX["tools"][tool]])
 
     def test_major_preview(self):
         ok = dict(qualified=True, protected=True, approved=True)

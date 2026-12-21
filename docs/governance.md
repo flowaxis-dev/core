@@ -2,13 +2,15 @@
 
 [Compatibility data](../contracts/compatibility.json) is the machine-readable list of qualified profiles and dependency revisions. Unit tests compare all three reusable entrypoints, actual adapter checkouts, setup versions and fixtures. The Core helper checkout resolves to the executing reusable workflow SHA using the GitHub job context. Update the matrix, fixtures, evidence and pins in one PR. A schema change needs explicit compatibility review and regression cases for every previously supported consumer.
 
-| Contract | Qualified scope | Excluded from the claim |
-|---|---|---|
-| pipeline.yaml v1 | Go 1.27.5, AWS, OpenTofu 1.11.8 or Python 3.12 with reviewed Terraform 1.13.5 | Other adapter combinations |
-| Lambda Linux arm64 | Build, tests, ZIP checks, synthetic delivery and rollback | AWS deployment |
-| ECS and EC2 Linux arm64 | Go checks and repeated OCI builds | Registry push and rollout |
-| Python 3.12 Lambda | Fixed ZIP and mock approval with provider-free Terraform fixture | Real Terraform operations |
-| Release and Main | Core-only simulation fixtures | Live event authority, cross-run promotion and tag writes |
+## Qualified candidate profiles
+
+| Core example | Runtime and IaC | Linux artifact | Offline scope |
+|---|---|---|---|
+| aws-lambda | Go 1.27.5 and OpenTofu 1.11.8 | arm64 ZIP | Simulated delivery, recovery and original ZIP reuse |
+| aws-ecs | Go 1.27.5 and OpenTofu 1.11.8 | arm64 OCI manifest | Build and reproducibility only |
+| aws-python | Python 3.12 and Terraform 1.13.5 | amd64 ZIP | Simulated delivery with the reviewed provider-free fixture |
+
+Feature runs with read-only repository permissions. Release and Main are simulations. Qualification is specific to each row. The external EC2 image pilot, IAM bootstrap, Node.js, Java, .NET, Rust, Azure and Google Cloud previews are outside this matrix. No row qualifies registry publication or AWS operations.
 
 ## Reviewing a library change
 
@@ -16,6 +18,12 @@
 2. Inspect the protected base, review threads, risk and recovery notes. Re-run checks if either parent changes. Resolve all conversations. A draft, conflict, missing result, unexpected skip, failure, cancellation or stale run blocks merge. Review workflow changes separately because PR code can modify the checks.
 3. Require flowaxis-merge from the expected GitHub Actions workflow. It aggregates the module tests, candidate route, secret scan and applicable integrations. The Core fixture matrix is release-target only. Main promotion also requires review of the successful release evidence. The job is advisory until an authorized administrator configures required checks. Never require a post-merge deploy as an earlier check.
 4. After review and explicit operator authorization, integrate adapters before Core. Preserve reachability of pinned commits. If the merge strategy changes SHAs, repin the reviewed code and requalify before publication. Promote release to main through a separate reviewed PR. No auto-merge.
+
+### Evidence for the release-target PR
+
+- Compare each Feature preview record with the integrated candidate, source tree, tool versions, adapter pins, configuration and lock hashes. Match the matrix fingerprint and artifact subject. The three examples must each run once. Only the Docker jobs for the two ZIP profiles may skip.
+- Review all eight dependencies of flowaxis-merge in Library checks, including the read-only safeguards and isolated custody jobs. The separate Lambda ZIP handoff is outside that aggregate. Check receive-lambda, resume-stack and confirm-delivery on the same head and inspect the [original upload receipt](promotion-simulation.md#go-zip-reuse).
+- Record the head, base, candidate, run links, expected skips and unresolved review decisions on the PR. Recheck both parents before integration. A passing candidate still requires human review and authorization.
 
 ## Publication is a separate decision
 
@@ -25,7 +33,7 @@ Before any publication, verify private reporting, protected release tags, a narr
 
 ## Evidence and trust
 
-Feature emits an unsigned JSON record as a workflow output and in the preview log. It includes repository, run and attempt, event, source head, integrated SHA and tree, caller and reusable revisions, configuration and lock digests, matrix hash, architecture and local artifact identity. The OCI subject is the SHA-256 of the exact single-platform manifest bytes. A registry manifest needs its own readback. No artifact leaves the runner through this mechanism.
+Feature emits an unsigned JSON record as a workflow output and in the preview log. It includes repository, run and attempt, event, source head, integrated SHA and tree, caller and reusable revisions, configuration and lock digests, matrix hash, architecture and local artifact identity. The OCI subject is the SHA-256 of the exact single-platform manifest bytes. A registry manifest needs its own readback. The record contains metadata only. A separate transfer retains the public Core Go Lambda ZIP for up to seven days.
 
 Use tools.provenance.verify_run with independently collected expected inputs and the completed GitHub run. Read the run ID, attempt, workflow path, repository ID and referenced workflow revisions from the API. Match the merge candidate and reviewed inputs separately. A mismatched or missing field requires requalification. Untrusted job output alone cannot establish a trusted origin. This preview does not sign evidence or authorize downstream deployment. A future protected publisher must verify trusted builder identity, fresh checks, expiry, immutable artifact ID and bytes before reuse. Keep OIDC and attestation write permission out of Feature.
 
@@ -46,6 +54,6 @@ An independent reviewer verifies both runs and signs the pair after completion. 
 3. In a separate process call tools.signed_evidence.consume with the trusted public key, signature, same inputs, current time and persistent ledger. This path requires a valid signature before consumption. Unsigned verify_pair is a diagnostic only. Historical signature inspection must never refresh acceptance.
 4. Run python -m unittest discover -s tests with OpenSSH installed. The tests create temporary keys. A simulated review key does not authenticate a hosted builder or establish permission to publish or deploy.
 
-The local reviewer attests a comparison. Original runner bytes remain ephemeral. Production requires protected key management, immutable storage, trusted builder attestations and separate approval.
+The local reviewer attests a comparison. Retention depends on the individual workflow and artifact. Production requires protected key management, immutable storage, trusted builder attestations and separate approval.
 
 See [offline origin signing](custody.md) for the separate producer signature, trusted policy and one-use consumer ledger. Review signatures cannot replace origin signatures.

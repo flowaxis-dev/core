@@ -1,5 +1,7 @@
 # AGENTS.md
 
+- For v1 review, compare contracts/compatibility.json with the exact release-target fixtures and preview records. Keep external pilots separate. Check Lambda ZIP handoff independently of flowaxis-merge and never infer publication approval from CI.
+
 - Before hosted Lambda reuse, require the original build upload ID and digest, preview provenance and unchanged app/go.mod and app/go.sum. Missing evidence blocks selection. Keep the runtime pin and the public fixture separate from the external EC2 pilot.
 
 - Keep confirm-delivery read-only. Recover the same event from the simulated target before requesting a ZIP. Reject missing recovery evidence or drift. Never rebuild or replay Main to infer success.

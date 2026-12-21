@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## v1 compatibility review (item 03)
+
+The governance suite checks profile scope and uniqueness, release-target coverage, adapter repositories, setup versions and the merge job dependencies. EC2 remains an external build pilot. The [review checklist](governance.md) separates the original ZIP handoff from Library checks. No profile, version, pin or publication status changed.
+
 ## Go ZIP reuse (item 02)
 
 The receiver now checks the original build log alongside the preview and Actions inventory. A replacement ID is rejected even for identical bytes. The checkout must contain both Go module files with the qualified contents. Regression cases in tests/test_hosted_zip.py cover drift, expiry, missing or duplicate receipts and mismatched jobs. See [the evidence boundary](promotion-simulation.md#go-zip-reuse).
