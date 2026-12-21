@@ -39,3 +39,5 @@ See [v1 compatibility, merge review and provenance](docs/governance.md) and [pil
 The [independent Lambda ZIP receiver](docs/custody.md#independent-actions-receiver) runs on the same internal release PR in a separate workflow. Review both Library checks and Lambda ZIP handoff for the same candidate.
 
 On PR updates, [promotion across revisions](docs/promotion-simulation.md#promotion-across-revisions) reuses the original Feature ZIP for up to seven days. Each Release and Main simulation verifies the original bytes without rebuilding them.
+
+[Stacked draft PRs](docs/promotion-simulation.md#stacked-drafts) exercise independent Release and Main receivers. Both download the same original Lambda ZIP without building it.

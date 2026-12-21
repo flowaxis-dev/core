@@ -89,8 +89,10 @@ Keep the Lambda Feature result separate from matrix outputs. Derive Go phases an
 
 For Go ZIP retention, read docs/custody.md and reuse offline.go_zip with a separately pinned witness. Derive candidate expectations from Git and reviewed run metadata. Keep archive controls and signing outside CI. Never renew a consumed observation or accept a rerun as a new receiver.
 
-Only same-repository Core release PRs may transfer the public Lambda ZIP. Keep the raw file scoped to its run and attempt, with seven-day Actions retention. Validate against Feature before sealing. Never rebuild on a failed transfer or upload consumer outputs.
+Only same-repository Core release PRs may upload the public Lambda ZIP. Keep the raw file scoped to its run and attempt, with seven-day Actions retention. Validate against Feature before sealing. Never rebuild on a failed transfer or upload consumer outputs.
 
 Keep receive-lambda.yml independent of check.yml. Require both successful runs for the same internal release candidate. Preserve read-only permissions, first attempts, exact artifact ID and Feature verification. Do not use workflow_run with elevated privileges, dispatches, a latest-run lookup or a rebuild fallback.
 
 Preserve the original artifact of the last first-parent delivery input change for synchronized release PRs. Check both candidate trees, ancestry, input identity and independent run IDs. Never substitute a new build for a missing prior artifact. Release and Main revisions are simulation roles only.
+
+Keep the stacked rehearsal read-only. Require two linear commits or more per downstream draft, limited to docs/rehearsal Markdown. Check the live PR links twice and require the exact upstream receipts. No pushes to protected targets or synthetic approvals outside the simulator.

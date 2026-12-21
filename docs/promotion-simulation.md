@@ -2,6 +2,14 @@
 
 These workflow_call entrypoints run Core's synthetic scenarios on the pull request candidate. The jobs have contents read permission. They do not subscribe to branch pushes, create GitHub releases, write tags, request credentials or contact AWS. Run them only as library checks in this repository.
 
+## Stacked drafts
+
+The Core rehearsal uses three open internal drafts. Feature targets release/X.Y.Z from feature/offline-foundation. Release targets that Feature branch from feature/rehearse-release. Main targets the Release draft branch from feature/rehearse-main. These roles are simulated. The two downstream PRs carry rehearsal notes only. Neither is a request to merge.
+
+Each receiver checks the current head, base, candidate parents and tree. It requires at least two linear commits per downstream PR and checks every commit for changes outside docs/rehearsal Markdown. The model compares the Lambda fixture tree including OpenTofu because the rehearsal notes differ. The existing single-PR simulation still compares entire trees.
+
+Both receivers resolve the Feature origin from Git, require its original qualification and a matching successful Feature handoff, and download one raw ZIP by run and artifact ID. Main requires an exact Release receipt for both upstream PR numbers and heads, the producer, artifact and digest. Selection is repeated after download. Release validates the simulated candidate and Main reconstructs it in memory for simulated PROD readback. No receiver compiles or uploads. An expired ZIP, missing producer or receipt, changed base or stale candidate blocks promotion. This exercise grants no deployment authorization.
+
 ## Promotion across revisions
 
 On an internal release PR synchronize event, the independent Lambda ZIP handoff workflow also exercises three Git revisions. The last first-parent commit that changed a delivery input is Feature, the updated head stands in for Release and the GitHub candidate for Main. This is a simulation. The actual protected branches stay unchanged. The origin must have its own successful Library checks run on this PR. An unqualified commit cannot supply a ZIP.

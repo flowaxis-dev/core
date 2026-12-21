@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## Stacked Lambda drafts
+
+Added two read-only receivers for multi-commit draft PRs. The Release check validates Feature evidence and the original bytes. Main also verifies the Release receipt and runs the delivery model. Git history tests reject intermediate code drift even after a revert. No protected reference is moved.
+
 ## 2026-12-20 · Repeated delivery cycles
 
 The receiver now finds the last delivery input change on the first-parent chain and revalidates its original producer for every synchronized cycle. It rejects missing, unrelated or changed origins. No migration exception remains. Each new regression fixture stays separate from promotion.
