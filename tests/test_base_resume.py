@@ -238,7 +238,8 @@ class ProtectedTests(unittest.TestCase):
                 self.addCleanup(stub.stop)
             values = dict(producer=int(os.getenv("PRODUCER", "5")), artifact=int(os.getenv("ARTIFACT", "9")),
                           executor="e"*40, digest=os.getenv("DIGEST", "a"*64))
-            with (patch.object(stack, "pull", side_effect=drafts.get), patch.object(flow, "pull", side_effect=drafts.get),
+            with (patch.object(flow, "merged", return_value=None),
+                  patch.object(stack, "pull", side_effect=drafts.get), patch.object(flow, "pull", side_effect=drafts.get),
                   patch.object(flow, "activity", side_effect=lambda name, tip: (
                       (2026, 12, 20, 12, 0, 0), 2 if tip == after else 1, anchor)),
                   patch.object(flow, "previous_origin", return_value=origin),
@@ -325,3 +326,125 @@ class ProtectedTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "protected history", flow.select, event, env)
                 refs[target] = child(origin, "unqualified fork")
                 self.assertRaises(ValueError, flow.select, event, env)
+
+
+class IntegratedTests(unittest.TestCase):
+    """Protected pushes after the foundation PR merged into release/X.Y.Z."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        fixture = flow.ROOT.resolve()
+        self.cwd = os.getcwd()
+        os.chdir(self.tmp.name)
+        self.addCleanup(os.chdir, self.cwd)
+        dates = dict.fromkeys(("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"), "2026-12-21T12:00:00Z")
+
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=Fixture", "-c",
+                                            "user.email=test@example.invalid", *args], text=True,
+                                           env=dict(os.environ, **dates)).strip()
+        self.git = git
+        git("init", "-q", "-b", "fixture")
+        shutil.copytree(fixture, flow.ROOT)
+        git("add", "-f", str(flow.ROOT))
+        git("commit", "-qm", "base")
+        self.fork = git("rev-parse", "HEAD")
+        tree = git("rev-parse", "HEAD^{tree}")
+        self.tree = tree
+        self.origin = self.child(self.fork, "qualified")
+        self.head = self.child(self.origin, "feature notes")
+        self.merge = git("commit-tree", tree, "-p", self.fork, "-p", self.head, "-m", "Merge foundation")
+        docs = self.child(self.merge, "release docs")
+        self.main = git("commit-tree", tree, "-p", self.fork, "-p", docs, "-m", "Promote to main")
+        git("checkout", "-q", "--detach", docs)
+        Path("README.md").write_text("post-merge documentation")
+        git("add", "README.md")
+        git("commit", "-qm", "docs")
+        self.release = git("rev-parse", "HEAD")
+        self.target = "release/0.1.0"
+        self.refs = {self.target: self.release, "main": self.main}
+        self.pr = dict(number=1, state="closed", draft=False, merged_at="2026-12-21T08:30:44Z",
+                       merge_commit_sha=self.merge,
+                       head=dict(ref=FEATURE, sha=self.head, repo={"id": flow.REPO}),
+                       base=dict(ref=self.target, sha=self.fork, repo={"id": flow.REPO}))
+        self.values = dict(producer=5, artifact=9, executor="e"*40, digest="a"*64)
+        self.event = dict(ref="refs/heads/" + self.target, before=docs, after=self.release,
+                          repository={"id": flow.REPO}, forced=False, deleted=False, created=False)
+        self.env = dict(GITHUB_EVENT_NAME="push", GITHUB_REPOSITORY=flow.PROJECT, GITHUB_RUN_ATTEMPT="1",
+                        GITHUB_REF_PROTECTED="true", GITHUB_RUN_ID="60", GITHUB_REF=self.event["ref"],
+                        GITHUB_SHA=self.release)
+        stubs = (patch.object(flow, "merged", side_effect=lambda branch: self.pr),
+                 patch.object(flow, "pull", side_effect=AssertionError("draft lookup")),
+                 patch.object(flow, "live_tip", side_effect=lambda name: self.refs[name]),
+                 patch.object(flow, "previous_origin", side_effect=lambda pr, head, receiver: self.origin),
+                 patch.object(flow, "qualified", side_effect=lambda *a, **k: dict(self.values)),
+                 patch.object(flow, "activity", side_effect=lambda name, tip: (
+                     (2026, 12, 21, 12, 0, 0), 2 if tip == self.event["after"] else 1, self.event["before"])))
+        self.mocks = [stub.start() for stub in stubs]
+        for stub in stubs:
+            self.addCleanup(stub.stop)
+
+    def child(self, parent, label):
+        return self.git("commit-tree", self.tree, "-p", parent, "-m", label)
+
+    def test_release_push_after_merge_selects_original_origin(self):
+        pr, values = flow.select(self.event, self.env)
+        self.assertIs(pr, self.pr)
+        self.assertEqual((values["origin"], values["release"], values["main"], values["owner"]),
+                         (self.origin, self.release, self.main, self.target))
+        self.assertEqual(self.mocks[4].call_args.kwargs["historical_base"], self.fork)
+        self.mocks[1].assert_not_called()
+
+    def test_main_push_after_merge(self):
+        self.git("checkout", "-q", "--detach", self.main)
+        event = dict(self.event, ref="refs/heads/main", before=self.merge, after=self.main)
+        with patch.object(flow, "activity", side_effect=lambda name, tip: (
+                (2026, 12, 21, 12, 0, 0), 2 if name == "main" else 1, self.merge)):
+            _, values = flow.select(event, dict(self.env, GITHUB_REF=event["ref"], GITHUB_SHA=self.main))
+        self.assertEqual(values["owner"], "main")
+
+    def test_wrong_merge_parents_or_off_the_release_line(self):
+        for fork in (self.origin, self.head):
+            self.pr["base"]["sha"] = fork
+            self.assertRaisesRegex(ValueError, "foundation merge", flow.select, self.event, self.env)
+        self.pr["base"]["sha"] = self.fork
+        side = self.git("commit-tree", self.tree, "-p", self.child(self.fork, "other"), "-p", self.merge, "-m", "x")
+        self.git("checkout", "-q", "--detach", side)
+        self.refs[self.target] = side
+        event = dict(self.event, before=self.merge, after=side)
+        self.assertRaisesRegex(ValueError, "foundation merge", flow.select, event, dict(self.env, GITHUB_SHA=side))
+
+    def test_input_change_after_merge_even_if_reverted(self):
+        module = flow.ROOT / "app/go.mod"
+        initial = module.read_bytes()
+        for content in (initial + b"\n// drift\n", initial):
+            module.write_bytes(content)
+            self.git("commit", "-qam", "change inputs")
+        reverted = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "--detach", self.release)
+        self.refs["main"] = reverted
+        self.assertRaisesRegex(ValueError, "protected history", flow.select, self.event, self.env)
+
+    def test_unqualified_origin_or_superseded_push(self):
+        self.origin = self.child(self.fork, "unrelated")
+        self.assertRaisesRegex(ValueError, "delivery inputs", flow.select, self.event, self.env)
+        self.refs[self.target] = self.merge
+        self.assertRaisesRegex(ValueError, "superseded", flow.select, self.event, self.env)
+
+    def test_merged_lookup_requires_exactly_one_merged_foundation(self):
+        row = dict(self.pr)
+        with patch.object(flow, "check_output") as read:
+            for rows, expected in (([dict(row, state="open", merged_at=None)], None), ([row], row)):
+                read.return_value = json.dumps(rows)
+                self.assertEqual(MERGED(FEATURE), expected)
+            for rows in ([], [dict(row, merged_at=None)], [row, row], [dict(row, draft=True)],
+                         [dict(row, merge_commit_sha=None)], [dict(row, base=dict(row["base"], ref="main"))],
+                         [dict(row, head=dict(row["head"], repo={"id": 7}))], [dict(row, merged_at="later")]):
+                read.return_value = json.dumps(rows)
+                with self.subTest(rows=rows):
+                    self.assertRaises(ValueError, MERGED, FEATURE)
+
+
+# The original lookup, captured before the selection tests stub it.
+MERGED = flow.merged

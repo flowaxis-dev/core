@@ -35,6 +35,18 @@ class HostedZipTests(unittest.TestCase):
         self.pr["base"]["sha"] = "d"*40
         self.assertRaises(ValueError, producer, self.page, self.pr, 72)
 
+    def test_merged_pr_binds_branch_and_a_run_before_the_merge(self):
+        merged = dict(deepcopy(self.pr), merged_at="2026-12-21T08:30:44Z")
+        run = dict(self.run, pull_requests=[], head_branch="feature/api", created_at="2026-12-21T07:49:09Z")
+        self.assertEqual(producer(dict(total_count=1, workflow_runs=[run]), merged, 72), run)
+        for fields in (dict(head_branch="feature/other"), dict(created_at="2026-12-21T08:30:44Z"),
+                       dict(created_at="2026-12-21T09:00:00Z"), dict(created_at="bad"),
+                       dict(conclusion="failure"), dict(head_sha="z"*40), dict(run_attempt=2)):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                producer(dict(total_count=1, workflow_runs=[dict(run, **fields)]), merged, 72)
+        # An open PR never accepts a run without the API association.
+        self.assertRaises(ValueError, producer, dict(total_count=1, workflow_runs=[run]), self.pr, 72)
+
     def test_ambiguous_or_incomplete_inventory(self):
         for count in (1, 2):
             self.assertRaises(ValueError, producer, dict(total_count=count, workflow_runs=[self.run]*2), self.pr, 72)

@@ -63,8 +63,63 @@ def owner(tips, base, branch, before):
     return max(updates, key=updates.get), updates
 
 
+def merged(branch):
+    """Return the merged foundation PR once no draft remains, else None for the draft profile."""
+    owner_name = PROJECT.split("/")[0]
+    rows = json.loads(check_output(
+        ["gh", "api", f"repos/{PROJECT}/pulls?state=all&head={owner_name}:{branch}&per_page=100"], timeout=30))
+    if any(row["state"] == "open" for row in rows):
+        return None
+    pr, = [row for row in rows if row["merged_at"]]
+    if (pr["state"] != "closed" or pr["draft"] is not False or pr["head"]["ref"] != branch
+            or not RELEASE.fullmatch(pr["base"]["ref"])
+            or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", pr["merged_at"])
+            or any(pr[k]["repo"]["id"] != REPO or not re.fullmatch("[0-9a-f]{40}", pr[k]["sha"])
+                   for k in ("head", "base"))
+            or not re.fullmatch("[0-9a-f]{40}", pr["merge_commit_sha"] or "")):
+        raise ValueError("merged foundation required")
+    return pr
+
+
+def integrated(event, env, branch, pr):
+    """After the foundation merge both protected tips must carry its exact, unchanged inputs."""
+    target, head, fork, merge = pr["base"]["ref"], pr["head"]["sha"], pr["base"]["sha"], pr["merge_commit_sha"]
+    if branch not in (target, "main"):
+        raise ValueError("wrong release line")
+    tips = {name: live_tip(name) for name in (target, "main")}
+    if tips[branch] != event["after"]:
+        raise ValueError("superseded push")
+    # The reviewed head and its historical base are the exact merge parents on the release line.
+    if (git("show", "-s", "--format=%P", merge).split() != [fork, head]
+            or merge not in git("rev-list", "--first-parent", tips[target]).split()):
+        raise ValueError("unexpected foundation merge")
+    receiver = int(env["GITHUB_RUN_ID"])
+    origin = previous_origin(pr, head, receiver)
+    if (git("merge-base", origin, head) != origin
+            or git("log", "-1", "--full-history", "--format=%H", origin + ".." + head, "--", *INPUTS)
+            or git("diff", "--name-only", origin, merge, "--", *INPUTS)):
+        raise ValueError("unqualified delivery inputs")
+    # Inspect every path from the merge, including intermediate changes that were reverted.
+    for tip in tips.values():
+        if (git("merge-base", merge, tip) != merge
+                or git("log", "-1", "--full-history", "--format=%H", merge + ".." + tip, "--", *INPUTS)):
+            raise ValueError("incompatible protected history")
+    values = qualified(pr, origin, receiver, historical_base=fork)
+    selected, updates = owner(tips, merge, branch, event["before"])
+    if any(live_tip(name) != tip for name, tip in tips.items()):
+        raise ValueError("protected tips moved during selection")
+    chain = [(pr["number"], fork, head, merge)]
+    receipt = fingerprint([branch, event["before"], tips, updates, chain, origin, values, receiver])
+    delivery = fingerprint([PROJECT, tips, origin, values])
+    return pr, dict(values, origin=origin, receipt=receipt, delivery=delivery, owner=selected,
+                    release=tips[target], main=tips["main"])
+
+
 def select(event, env):
     branch = advance(event, env)
+    foundation = merged(FEATURE)
+    if foundation is not None:
+        return integrated(event, env, branch, foundation)
     pr = pull(FEATURE)
     target, head = pr["base"]["ref"], pr["head"]["sha"]
     if not RELEASE.fullmatch(target) or branch not in (target, "main"):
