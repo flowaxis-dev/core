@@ -101,6 +101,19 @@ def select(event, env):
                     release=tips[target], main=tips["main"])
 
 
+def expected_effect(pr, values):
+    # A fresh offline Lambda starts at version one for each isolated delivery.
+    tag = "v" + RELEASE.fullmatch(pr["base"]["ref"])[1]
+    return dict(function="example-api-prod", alias=1, versions=1, digest=values["digest"],
+                tag=tag, revision=values["main"])
+
+
+def verify_effect(state, event_key, pr, values):
+    expected = dict(event=event_key, delivery=values["delivery"], effect=expected_effect(pr, values))
+    if fingerprint(state) != fingerprint(expected):
+        raise ValueError("unexpected simulated destination")
+
+
 def run(event, env):
     pr, values = select(event, env)
     if event["ref"] != "refs/heads/" + values["owner"]:
@@ -108,27 +121,50 @@ def run(event, env):
             raise ValueError("only the selected push can promote")
         print("Suppressed peer push", env["GITHUB_RUN_ID"], values["delivery"], values["owner"])
         return
+    stage = env.get("STAGE")
+    if "STAGE" in env and (stage not in ("release", "main") or env["RECEIPT"] != values["receipt"]):
+        raise ValueError("protected snapshot changed")
+    target = Path(env.get("MOCK_TARGET") or env["RUNNER_TEMP"])
+    event_key = fingerprint([REPO, event["ref"], event["before"], event["after"]])
+    active = target / (event_key + ".json")
+    pending = target / (event_key + ".claim")
     if "STAGE" not in env:
+        if active.is_file():
+            verify_effect(json.loads(active.read_bytes()), event_key, pr, values)
+            print("Confirmed existing promotion", values["delivery"], values["artifact"], values["digest"])
+            return
+        if pending.exists() or env.get("CONFIRM_ONLY"):
+            raise ValueError("unconfirmed simulated destination")
         with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
             print("promote=true", file=out)
             for key in ("producer", "artifact", "receipt"):
                 print(f"{key}={values[key]}", file=out)
         return
-    stage = env["STAGE"]
-    if stage not in ("release", "main") or env["RECEIPT"] != values["receipt"]:
-        raise ValueError("protected snapshot changed")
+    if env.get("CONFIRM_ONLY"):
+        raise ValueError("readback cannot execute a stage")
     path, = Path(env["INCOMING"]).iterdir()
     env.pop("GH_TOKEN", None)
     # Keep the claim on ambiguous failure. Never replay a stage in the same workspace.
     claim = Path(env["RUNNER_TEMP"]) / f"protected-{values['delivery']}-{stage}"
     claim.touch(exist_ok=False)
-    simulate(pr, dict(EXPECTED=values["digest"], EXECUTOR=values["executor"]), path,
-             values["origin"], values["release"], values["main"] if stage == "main" else None,
-             tree=":" + ROOT.as_posix())
+    if stage == "main":
+        # Reserve before the effect. A crash before readback must never authorize a retry.
+        pending.touch(exist_ok=False)
+        if active.exists():
+            raise ValueError("destination already populated")
+    effect = simulate(pr, dict(EXPECTED=values["digest"], EXECUTOR=values["executor"]), path,
+                      values["origin"], values["release"], values["main"] if stage == "main" else None,
+                      tree=":" + ROOT.as_posix())
     if stage == "release":
         with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
             print("receipt=" + values["receipt"], file=out)
     else:
+        state = dict(event=event_key, delivery=values["delivery"], effect=effect)
+        verify_effect(state, event_key, pr, values)
+        with active.open("x", encoding="utf-8") as out:
+            json.dump(state, out, separators=(",", ":"))
+            out.flush()
+            os.fsync(out.fileno())
         print("Protected completion", env["GITHUB_RUN_ID"], values["delivery"])
     print("Protected rehearsal", stage, event["ref"], event["after"], values)
 

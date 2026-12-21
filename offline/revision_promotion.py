@@ -115,7 +115,12 @@ def simulate(pr, env, path, feature, release, main, *, tree="^{tree}"):
             if (flow.tags != {tag: main} or "prod" not in flow.services
                     or any(list(s.publisher.objects.values()) != [original] for s in flow.services.values())):
                 raise ValueError("promotion readback mismatch")
+            service = flow.services["prod"]
+            active = service.versions[service.alias]
+            service.readback(service.alias, active)
             print("Simulated promotion", feature, release, main, tag, env["EXPECTED"])
+            return dict(function=service.function, alias=service.alias, versions=len(service.versions),
+                        digest=active.checksum, tag=tag, revision=flow.tags[tag])
         finally:
             state.close()
 

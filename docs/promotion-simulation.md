@@ -1,5 +1,11 @@
 # F6 · Release and Main simulation
 
+## Same-event recovery
+
+For item 01, resume-stack reserves the event before simulated Main, records the observed Lambda state separately from the runner claim and interrupts the completion log. A fresh confirm-delivery runner receives only the mock snapshot and origin identifiers. It reconstructs the push and compares repository/ref/before/after identity, delivery, function, active version, version count, ZIP digest, Main revision and tag before any download. A match ends selection without a promotion output. In recovery mode missing or inconsistent evidence stops execution.
+
+The job catches the injected failure so it can export state. Actual runner loss before export, independent workflow runs and production durability are outside this drill. The protected push workflow remains inactive on the protected bases.
+
 These workflow_call entrypoints run Core's synthetic scenarios on the pull request candidate. The jobs have contents read permission. They do not subscribe to branch pushes, create GitHub releases, write tags, request credentials or contact AWS. Run them only as library checks in this repository.
 
 ## Protected base advances

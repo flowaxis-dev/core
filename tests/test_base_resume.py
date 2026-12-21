@@ -108,7 +108,9 @@ class ProtectedTests(unittest.TestCase):
             (incoming / "sample.zip").touch()
             values = dict(owner="main", receipt="fresh", delivery="a"*64, digest="d"*64, executor="e"*40,
                           origin=self.before, release=self.after, main="3"*40)
-            with (patch.object(flow, "select", return_value=({}, values)), patch.object(flow, "simulate") as simulate,
+            pr = {"base": {"ref": "release/0.1.0"}}
+            with (patch.object(flow, "select", return_value=(pr, values)),
+                  patch.object(flow, "simulate", return_value=flow.expected_effect(pr, values)) as simulate,
                   patch.object(flow, "print", create=True, side_effect=OSError("lost completion"))):
                 for stage in ("release", "main"):
                     env = dict(self.env, INCOMING=incoming, RUNNER_TEMP=tmp, GITHUB_OUTPUT=Path(tmp, "out"),
@@ -117,6 +119,36 @@ class ProtectedTests(unittest.TestCase):
                     self.assertRaises(FileExistsError, flow.run, self.event, env)
                     simulate.assert_called_once()
                     simulate.reset_mock()
+                    if stage == "main":
+                        with tempfile.TemporaryDirectory() as other:
+                            self.assertRaises(FileExistsError, flow.run, self.event,
+                                              dict(env, RUNNER_TEMP=other, MOCK_TARGET=tmp))
+                            simulate.assert_not_called()
+
+    def test_refuse_uncertain_or_divergent_destination(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pr = {"base": {"ref": "release/0.1.0"}}
+            values = dict(owner="main", delivery="a"*64, receipt="fresh", digest="d"*64, main=self.after)
+            env = dict(self.env, MOCK_TARGET=tmp, RUNNER_TEMP=tmp, GITHUB_OUTPUT=Path(tmp, "out"))
+            key = flow.fingerprint([flow.REPO, self.event["ref"], self.before, self.after])
+            with patch.object(flow, "select", return_value=(pr, values)), patch.object(flow, "simulate") as simulate:
+                self.assertRaises(ValueError, flow.run, self.event, dict(env, CONFIRM_ONLY="1"))
+                Path(tmp, key+".claim").touch()
+                self.assertRaises(ValueError, flow.run, self.event, env)
+                active = Path(tmp, key+".json")
+                valid = dict(event=key, delivery=values["delivery"], effect=flow.expected_effect(pr, values))
+                for change in (dict(event="other"), dict(delivery="other")):
+                    active.write_text(json.dumps(dict(valid, **change)))
+                    self.assertRaises(ValueError, flow.run, self.event, env)
+                active.write_text("{")
+                self.assertRaises(ValueError, flow.run, self.event, env)
+                for bad in (dict(alias=2), dict(versions=2), dict(tag="v9"), dict(revision=self.before),
+                            dict(digest="0"*64), dict(function="other")):
+                    active.write_text(json.dumps(dict(event=key, delivery=values["delivery"],
+                                                      effect=dict(flow.expected_effect(pr, values), **bad))))
+                    self.assertRaises(ValueError, flow.run, self.event, env)
+                simulate.assert_not_called()
+                self.assertFalse(env["GITHUB_OUTPUT"].exists())
 
     def test_isolated_release_and_main_with_fixed_feature(self):
         self.rehearse(False)
@@ -124,13 +156,46 @@ class ProtectedTests(unittest.TestCase):
     def test_simultaneous_advances_in_either_order(self):
         self.rehearse(True)
 
-    def rehearse(self, simultaneous):
+    def confirm(self, event, env):
+        with tempfile.TemporaryDirectory() as runner, patch.object(flow, "simulate") as promote:
+            retry = dict(env, RUNNER_TEMP=runner, GITHUB_OUTPUT=Path(runner, "decision"),
+                         GITHUB_RUN_ID="62", CONFIRM_ONLY="1")
+            retry.pop("INCOMING")
+            with patch.object(flow, "print", create=True, wraps=print) as log:
+                flow.run(event, retry)
+            self.assertEqual(log.call_args.args[0], "Confirmed existing promotion")
+            self.assertEqual(list(Path(runner).iterdir()), [])
+            promote.assert_not_called()
+
+    def test_confirm_same_event(self):
+        if "RESTORED_TARGET" in os.environ:
+            self.assertTrue(os.environ["RESTORED_TARGET"])
+            self.rehearse(True, restore=True)
+        else:
+            raw = Path(".github/workflows/receive-lambda.yml").read_text()
+            jobs = yaml.load(raw, Loader=yaml.BaseLoader)["jobs"]
+            recovery = jobs["confirm-delivery"]
+            self.assertEqual(recovery["needs"], ["receive-lambda", "resume-stack"])
+            self.assertEqual(recovery["permissions"], {"contents": "read"})
+            self.assertEqual(jobs["resume-stack"]["outputs"]["target"], "${{ steps.drill.outputs.target }}")
+            step = recovery["steps"][-1]
+            self.assertEqual(step["env"]["RESTORED_TARGET"], "${{ needs.resume-stack.outputs.target }}")
+            self.assertIn("-k test_confirm_same_event", step["run"])
+            for blocked in ("download-artifact", "upload-artifact", "go build", "package_go"):
+                self.assertNotIn(blocked, str(recovery))
+
+    def rehearse(self, simultaneous, restore=False):
         # Only this disposable repository advances. The optional ZIP comes from the real PR receiver.
         fixture = flow.ROOT.resolve()
         incoming = os.environ.get("REHEARSAL_ZIP_DIR")
         if incoming:
             self.assertTrue(all(os.environ.get(k) for k in ("PRODUCER", "ARTIFACT", "DIGEST")))
-        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+        # Fixed synthetic Git dates reproduce the exact push on the recovery runner.
+        dates = dict.fromkeys(("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"), "2026-12-20T12:00:00Z")
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp), patch.dict(os.environ, dates):
+            destination = Path(tmp, "destination")
+            destination.mkdir()
+
             def git(*args):
                 return subprocess.check_output(["git", "-c", "user.name=Fixture", "-c",
                                                 "user.email=test@example.invalid", *args], text=True).strip()
@@ -163,7 +228,7 @@ class ProtectedTests(unittest.TestCase):
 
             drafts = {name: dict(number=i, base=ref(branches[i-1]), head=ref(name))
                       for i, name in enumerate(branches[1:], 1)}
-            if not incoming:
+            if not incoming and not restore:
                 incoming = str(Path(tmp) / "incoming")
                 Path(incoming).mkdir()
                 Path(incoming, "sample.zip").touch()
@@ -183,11 +248,20 @@ class ProtectedTests(unittest.TestCase):
                     self.assertRaisesRegex(ValueError, "tips moved", flow.select,
                                            dict(self.event, before=anchor, after=after), dict(self.env, GITHUB_SHA=after))
                 receipts = set()
-                for branch in (target, "main"):
+                for branch in (("main",) if restore else (target, "main")):
                     refs.update({target: peer, "main": peer, branch: after})
                     event = dict(self.event, ref="refs/heads/"+branch, before=anchor, after=after)
                     env = dict(self.env, GITHUB_REF=event["ref"], GITHUB_SHA=after, INCOMING=incoming,
-                               GITHUB_OUTPUT="result", RUNNER_TEMP=tmp)
+                               GITHUB_OUTPUT="result", RUNNER_TEMP=tmp, MOCK_TARGET=destination)
+                    key = flow.fingerprint([flow.REPO, event["ref"], anchor, after])
+                    active = destination / (key + ".json")
+                    if restore:
+                        active.write_text(os.environ["RESTORED_TARGET"], encoding="utf-8")
+                        self.confirm(event, env)
+                        return
+                    if not os.environ.get("REHEARSAL_ZIP_DIR"):
+                        stubbed = dict(values, main=refs["main"])
+                        flow.simulate.return_value = flow.expected_effect(drafts[FEATURE], stubbed)
                     decision = Path(f"selection-{len(receipts)}")
                     flow.run(event, dict(env, GITHUB_OUTPUT=decision))
                     self.assertIn("promote=true", decision.read_text().splitlines())
@@ -203,6 +277,11 @@ class ProtectedTests(unittest.TestCase):
                         with patch.object(flow, "print", create=True, side_effect=OSError("lost marker")):
                             self.assertRaisesRegex(OSError, "lost marker", flow.run, event, main_env)
                         print("Interrupted before completion", selection["delivery"], selection["artifact"])
+                        self.confirm(event, env)
+                        if os.environ.get("REHEARSAL_ZIP_DIR") and os.environ.get("GITHUB_OUTPUT"):
+                            # Only the observed public fixture state crosses the job boundary.
+                            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                                print("target=" + active.read_text(encoding="utf-8"), file=out)
                     else:
                         flow.run(event, main_env)
                     other = target if branch == "main" else "main"

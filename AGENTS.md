@@ -1,5 +1,7 @@
 # AGENTS.md
 
+- Keep confirm-delivery read-only. Recover the same event from the simulated target before requesting a ZIP. Reject missing recovery evidence or drift. Never rebuild or replay Main to infer success.
+
 - `pipeline.yaml` describes the application, not the orchestration or permissions. Major contracts remain backward compatible after publication.
 - Keep Feature, Release and Main as the three public entrypoints. Use static, allowlisted adapter references; never execute arbitrary YAML as shell code. No AWS credentials on Feature.
 - Mandatory checks fail closed; only explicitly inapplicable jobs may be skipped. Main and release branches require PRs. No automatic merge, bypass or infrastructure changes without authorization.

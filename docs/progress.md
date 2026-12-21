@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## Same-event recovery (item 01)
+
+The receiver interrupts Main after simulated readback and before its completion log. The confirm-delivery job reconstructs the same push and checks the target snapshot without downloading or rebuilding the ZIP. Tests cover missing, incomplete and mismatched state and a second Main attempt. This drill depends on a surviving job output.
+
 ## One eligible push per pair
 
 The protected workflow elects one ref from repository activity instead of inspecting peer Actions completions. The receipt binds both activity records. Each stage takes an exclusive local claim. Tests simulate a separate runner without the peer log and an interruption after Main readback. Missing Feature qualification or unresolved ref activity blocks promotion. The trigger remains unqualified on real protected branches.

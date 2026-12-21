@@ -1,5 +1,7 @@
 # Roadmap
 
+Item 01 · Same-event recovery implemented in the offline receiver. Acceptance requires one Main effect and confirmation on a separate runner without artifact access.
+
 | Priority | Item | Status | Acceptance |
 | --- | --- | --- | --- |
 | P0 | Organization bootstrap | 14 repositories verified | Verify access and rulesets independently |
