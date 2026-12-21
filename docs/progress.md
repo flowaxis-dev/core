@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## Concurrent protected pushes
+
+The protected runs share one queue. Each reads both live tips, checks their paths from the historical fork and simulates Release and Main at their respective revisions. The receiver tests both event orders with a fixed Feature, stale receipts, movement during selection and reverted peer changes. Protected activation remains pending integration.
+
 ## Recovery after a failed test update
 
 The first CI run found a test coupled to the final position of Resume Main. It now checks that step by name and verifies the new rehearsal separately. The failed head changed no delivery inputs. A subsequent green Feature run can recheck the successful direct parent when both failures are verified. This cannot qualify an artifact from the failed run or bypass input changes.

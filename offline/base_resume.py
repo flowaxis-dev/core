@@ -1,4 +1,4 @@
-"""Read-only promotion on an isolated protected push. Never execute a PR checkout."""
+"""Read-only promotion on compatible protected pushes. Never execute a PR checkout."""
 import json
 import os
 from pathlib import Path
@@ -49,10 +49,18 @@ def select(event, env):
             or git("log", "-1", "--full-history", "--format=%H", origin + ".." + head, "--", *INPUTS)
             or git("diff", "--name-only", origin, event["after"], "--", *INPUTS)):
         raise ValueError("incompatible base or unqualified delivery inputs")
+    # A peer push has no before SHA in this event. Inspect both paths from
+    # the verified fork, including intermediate changes that were reverted.
+    for tip in tips.values():
+        if (git("merge-base", base, tip) != base
+                or git("log", "-1", "--full-history", "--format=%H", base + ".." + tip, "--", *INPUTS)):
+            raise ValueError("incompatible protected history")
     chain = snapshot(pr, protected=(base, tips[target]))
     values = qualified(pr, origin, receiver, historical_base=base)
+    if any(live_tip(name) != tip for name, tip in tips.items()):
+        raise ValueError("protected tips moved during selection")
     receipt = fingerprint([branch, event["before"], tips, chain, origin, values, receiver])
-    return pr, dict(values, origin=origin, receipt=receipt)
+    return pr, dict(values, origin=origin, receipt=receipt, release=tips[target], main=tips["main"])
 
 
 def run(event, env):
@@ -68,7 +76,7 @@ def run(event, env):
     path, = Path(env["INCOMING"]).iterdir()
     env.pop("GH_TOKEN", None)
     simulate(pr, dict(EXPECTED=values["digest"], EXECUTOR=values["executor"]), path,
-             values["origin"], pr["head"]["sha"], event["after"] if stage == "main" else None,
+             values["origin"], values["release"], values["main"] if stage == "main" else None,
              tree=":" + ROOT.as_posix())
     if stage == "release":
         with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:

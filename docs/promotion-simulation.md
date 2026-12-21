@@ -2,7 +2,7 @@
 
 These workflow_call entrypoints run Core's synthetic scenarios on the pull request candidate. The jobs have contents read permission. They do not subscribe to branch pushes, create GitHub releases, write tags, request credentials or contact AWS. Run them only as library checks in this repository.
 
-## Isolated protected base advances
+## Protected base advances
 
 The protected-lambda workflow listens for a push to main or the open foundation PR's release/X.Y.Z branch. It runs from the pushed protected revision with read-only contents, Actions and PR permissions. The workflow must already exist on that branch. A draft PR cannot activate the protected push trigger.
 
@@ -10,7 +10,9 @@ An existing branch must advance from the reported before SHA to the live event S
 
 Selection reads the successful handoff for the unchanged Feature head and checks the original candidate against its historical base. The reported release base may lag only between that fork and the live target. The receiver binds both protected tips, all three drafts, the original producer, artifact, digest, triggering range and run to a receipt. After downloading the exact raw ZIP, Release and Main independently recheck the selection. Main requires the fresh Release receipt and compares the Lambda fixture tree before simulated PROD readback. A concurrent advance invalidates stale evidence. No PR code is checked out by this workflow. No build, upload, tag, credential exchange or cloud call occurs during promotion.
 
-The Feature receiver also exercises both push shapes in an isolated temporary Git repository with the verified ZIP. Its push metadata and upstream API responses are simulated. It runs the delivery model and verifies actual ZIP bytes. This covers the rehearsal without moving a protected branch.
+The two push triggers share a concurrency group with cancellation disabled. A queued event starts selection again with the current pair. For this draft profile both tips must descend from the verified candidate base without delivery input changes since that fork, even if later reverted. Each selection reads both tips again after qualification. Release uses the release tip and Main uses the main tip regardless of event order. A stale receipt stops that run. A subsequent push starts from Release and cannot borrow the old receipt. Two valid events can repeat the read-only simulation of a stable pair. There is no exactly-once deployment guarantee.
+
+The Feature receiver exercises isolated and simultaneous advances in either order in an isolated temporary Git repository with the verified ZIP. Its push metadata and upstream API responses are simulated. It runs the delivery model and verifies actual ZIP bytes. This covers the rehearsal without moving a protected branch.
 
 ## Automatic resumption after Feature advances
 
@@ -18,7 +20,7 @@ On synchronization of the internal offline-foundation draft, the handoff checks 
 
 The resume-stack job runs on a separate runner and downloads that original artifact by ID. It checks all four branch tips directly, tolerates a reported draft base only between the fork point and the live parent, checks all three PR links and inspects every downstream commit since the respective fork point. Only rehearsal Markdown may diverge. It executes the current Feature candidate and never runs code from the old drafts. Release and Main are sequential simulations on this runner. The Release receipt binds all three PR numbers, heads, bases, producer, artifact, digest, executor, run and candidate. Main repeats validation and requires the same receipt before simulated PROD readback. Older checks on the two documentation PRs remain historical.
 
-This event handles a linear advance of Feature, which is the base of the Release draft. It neither updates Git refs nor integrates a protected branch. An isolated protected advance has its own push workflow above. The hosted retention clock still starts with the original producer.
+This event handles a linear advance of Feature, which is the base of the Release draft. It neither updates Git refs nor integrates a protected branch. A protected advance has its own push workflow above. The hosted retention clock still starts with the original producer.
 
 ## Stacked drafts
 

@@ -42,4 +42,4 @@ On a Feature advance, [automatic resumption](docs/promotion-simulation.md#automa
 
 [Stacked draft PRs](docs/promotion-simulation.md#stacked-drafts) exercise independent Release and Main receivers. Both download the same original Lambda ZIP without building it.
 
-[Protected base resumption](docs/promotion-simulation.md#isolated-protected-base-advances) verifies the retained ZIP after an isolated compatible push to main or the active release branch. The PR exercises both cases with temporary Git histories.
+[Protected base resumption](docs/promotion-simulation.md#protected-base-advances) verifies the retained ZIP when main, the active release branch or both advance. The PR exercises both event orders with temporary Git histories.

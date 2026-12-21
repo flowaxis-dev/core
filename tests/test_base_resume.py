@@ -51,6 +51,7 @@ class ProtectedTests(unittest.TestCase):
         workflow = yaml.load(raw, Loader=yaml.BaseLoader)
         self.assertEqual(workflow["on"], {"push": {"branches": ["main", "release/**"]}})
         self.assertEqual(workflow["permissions"], dict.fromkeys(["contents", "actions", "pull-requests"], "read"))
+        self.assertEqual(workflow["concurrency"], {"group": "protected-lambda", "cancel-in-progress": "false"})
         job = workflow["jobs"]["resume-protected"]
         self.assertIn("github.ref_protected", job["if"])
         self.assertNotIn("permissions", job)
@@ -68,6 +69,12 @@ class ProtectedTests(unittest.TestCase):
             self.assertNotIn(blocked, raw)
 
     def test_isolated_release_and_main_with_fixed_feature(self):
+        self.rehearse(False)
+
+    def test_simultaneous_advances_in_either_order(self):
+        self.rehearse(True)
+
+    def rehearse(self, simultaneous):
         # Only this disposable repository advances. The optional ZIP comes from the real PR receiver.
         fixture = flow.ROOT.resolve()
         incoming = os.environ.get("REHEARSAL_ZIP_DIR")
@@ -96,6 +103,7 @@ class ProtectedTests(unittest.TestCase):
             git("add", "README.md")
             git("commit", "-qm", "advance")
             after = git("rev-parse", "HEAD")
+            peer = child(child(anchor, "independent notes"), "second advance") if simultaneous else anchor
             target = "release/0.1.0"
             branches = [target, FEATURE, STAGES[FEATURE], STAGES[STAGES[FEATURE]]]
             refs = dict(zip(branches, (anchor, head, release, main)))
@@ -118,22 +126,30 @@ class ProtectedTests(unittest.TestCase):
                   patch.object(flow, "previous_origin", return_value=origin),
                   patch.object(flow, "qualified", return_value=values) as checked,
                   patch.object(stack, "live_tip", side_effect=refs.get), patch.object(flow, "live_tip", side_effect=refs.get)):
+                with patch.object(flow, "live_tip", side_effect=[anchor, after, anchor, anchor]):
+                    refs.update({target: anchor, "main": after})
+                    self.assertRaisesRegex(ValueError, "tips moved", flow.select,
+                                           dict(self.event, before=anchor, after=after), dict(self.env, GITHUB_SHA=after))
                 receipts = set()
                 for branch in (target, "main"):
-                    refs.update({target: anchor, "main": anchor, branch: after})
+                    refs.update({target: peer, "main": peer, branch: after})
                     event = dict(self.event, ref="refs/heads/"+branch, before=anchor, after=after)
                     env = dict(self.env, GITHUB_REF=event["ref"], GITHUB_SHA=after, INCOMING=incoming,
                                GITHUB_OUTPUT="result")
                     _, selection = flow.select(event, env)
                     self.assertEqual(checked.call_args.kwargs["historical_base"], anchor)
+                    self.assertEqual((selection["release"], selection["main"]), (refs[target], refs["main"]))
                     receipts.add(selection["receipt"])
                     flow.run(event, dict(env, STAGE="release", RECEIPT=selection["receipt"]))
                     receipt = Path("result").read_text().splitlines()[-1].split("=")[1]
                     flow.run(event, dict(env, STAGE="main", RECEIPT=receipt))
                     other = target if branch == "main" else "main"
-                    refs[other] = after
+                    refs[other] = child(peer, "newer peer")
                     self.assertRaisesRegex(ValueError, "snapshot changed", flow.run, event,
                                            dict(env, STAGE="main", RECEIPT=receipt))
+                    # The next selection must start at Release with a new receipt.
+                    _, fresh = flow.select(event, env)
+                    self.assertNotEqual(receipt, fresh["receipt"])
                     refs[other] = anchor
                     refs[branch] = anchor
                     self.assertRaisesRegex(ValueError, "superseded", flow.select, event, env)
@@ -146,3 +162,8 @@ class ProtectedTests(unittest.TestCase):
                 reverted = git("rev-parse", "HEAD")
                 self.assertRaisesRegex(ValueError, "changed delivery inputs", flow.advance,
                                        dict(event, before=after, after=reverted), dict(env, GITHUB_SHA=reverted))
+                git("checkout", "-q", "--detach", after)
+                refs.update({target: reverted, "main": after})
+                self.assertRaisesRegex(ValueError, "protected history", flow.select, event, env)
+                refs[target] = child(origin, "unqualified fork")
+                self.assertRaises(ValueError, flow.select, event, env)

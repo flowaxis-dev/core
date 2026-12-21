@@ -7,8 +7,8 @@ permissions:
   actions: read
   pull-requests: read
 concurrency:
-  group: protected-lambda-${{ github.ref }}
-  cancel-in-progress: true
+  group: protected-lambda
+  cancel-in-progress: false
 jobs:
   resume-protected:
     if: github.repository_id == '1500091493' && github.ref_protected && !github.event.created && !github.event.deleted && !github.event.forced
@@ -20,7 +20,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/simulation
-      - name: Verify the isolated advance and original Feature receipt
+      - name: Verify both protected tips and original Feature receipt
         id: selection
         env:
           GH_TOKEN: ${{ github.token }}

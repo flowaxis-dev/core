@@ -140,7 +140,7 @@ jobs:
           INCOMING: ${{ runner.temp }}/incoming
           PYTHONPATH: adapters/cloud-aws:adapters/iac-opentofu
         run: python -B -m offline.resume_zip
-      - name: Exercise both isolated base advances with the verified ZIP
+      - name: Exercise isolated and simultaneous base advances with the verified ZIP
         env:
           REHEARSAL_ZIP_DIR: ${{ runner.temp }}/incoming
           PYTHONPATH: adapters/cloud-aws:adapters/iac-opentofu
