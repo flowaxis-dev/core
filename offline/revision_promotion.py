@@ -51,11 +51,18 @@ def origin(event, env):
 def previous(event, env):
     pr = event["pull_request"]
     feature = origin(event, env)
+    result = qualified(pr, feature, int(env["GITHUB_RUN_ID"]), int(env["CURRENT_RUN"]))
+    if result["digest"] != env["CURRENT_DIGEST"] or result["artifact"] == int(env["CURRENT_ARTIFACT"]):
+        raise ValueError("incompatible Feature evidence")
+    return result
+
+
+def qualified(pr, feature, receiver, current=None):
     base = pr["base"]["sha"]
     # The PR association follows its current head. The producer run keeps its original SHA.
     run = producer(api(f"runs?event=pull_request&head_sha={feature}&per_page=100"),
-                   pr, int(env["GITHUB_RUN_ID"]), source_head=feature)
-    if not run or run["id"] == int(env["CURRENT_RUN"]):
+                   pr, receiver, source_head=feature)
+    if not run or run["id"] == current:
         raise ValueError("missing independent Feature run")
     ref, = [w for w in run["referenced_workflows"]
             if w["path"].split("@")[0] == PROJECT + "/.github/workflows/feature.yml"]
@@ -68,17 +75,18 @@ def previous(event, env):
             or commit["tree"]["sha"] != git("rev-parse", feature + "^{tree}")):
         raise ValueError("Feature candidate changed")
     result = evidence(run, pr, revision, ref=feature)
-    if result["digest"] != env["CURRENT_DIGEST"] or result["artifact"] == int(env["CURRENT_ARTIFACT"]):
-        raise ValueError("incompatible Feature evidence")
     return dict(result, executor=revision)
 
 
 def promote(event, env, path):
+    simulate(event["pull_request"], env, path, origin(event, env),
+             event["pull_request"]["head"]["sha"], env["GITHUB_SHA"])
+
+
+def simulate(pr, env, path, feature, release, main, *, tree="^{tree}"):
     from plan_mock import MockState
     from tools.promotion_mock import Merge, Promotion
 
-    pr = event["pull_request"]
-    feature, release, main = origin(event, env), pr["head"]["sha"], env["GITHUB_SHA"]
     source = prepare(ROOT, pr["head"]["ref"])
     if path.is_symlink() or not path.is_file() or validate_zip(path, source["arch"]) != env["EXPECTED"]:
         raise ValueError("original ZIP required")
@@ -88,10 +96,8 @@ def promote(event, env, path):
         raise ValueError("ZIP changed before promotion")
     # Synthetic approvals and integration flags never write a Git ref.
     first = Merge(pr["head"]["ref"], pr["base"]["ref"], feature, release,
-                  git("rev-parse", release + "^{tree}"), fingerprint(source["locks"]),
+                  git("rev-parse", release + tree), fingerprint(source["locks"]),
                   "core@" + env["EXECUTOR"], True, False, True, "success")
-    second = replace(first, source=first.target, target="main", head=release, revision=main,
-                     tree=git("rev-parse", main + "^{tree}"))
 
     def approve(environment, stage, proof):
         return environment in ("hom", "prod") and stage in ("apply", "deploy")
@@ -101,6 +107,10 @@ def promote(event, env, path):
         try:
             flow = Promotion(state)
             flow.release(first, raw, lambda _: path, approve, 1)
+            if main is None:
+                return
+            second = replace(first, source=first.target, target="main", head=release, revision=main,
+                             tree=git("rev-parse", main + tree))
             tag = flow.main(second, raw, lambda _: path, approve, 2, Path(tmp))
             if (flow.tags != {tag: main} or "prod" not in flow.services
                     or any(list(s.publisher.objects.values()) != [original] for s in flow.services.values())):

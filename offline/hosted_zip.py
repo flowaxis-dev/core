@@ -22,10 +22,10 @@ def api(path):
         ["gh", "api", f"repos/{PROJECT}/actions/{path}"], timeout=30))
 
 
-def producer(page, pr, receiver, *, source_head=None):
+def producer(page, pr, receiver, *, source_head=None, workflow="check.yml"):
     if page["total_count"] != len(page["workflow_runs"]):
         raise ValueError("incomplete run inventory")
-    matches = [r for r in page["workflow_runs"] if r["path"] == ".github/workflows/check.yml"]
+    matches = [r for r in page["workflow_runs"] if r["path"] == f".github/workflows/{workflow}"]
     if not matches:
         return None
     run, = matches
