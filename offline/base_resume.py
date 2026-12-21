@@ -4,8 +4,10 @@ import os
 from pathlib import Path
 import re
 from subprocess import check_output
+import time
+from urllib.parse import quote
 
-from offline.hosted_zip import PROJECT, REPO, api
+from offline.hosted_zip import PROJECT, REPO
 from offline.resume_zip import live_tip, previous_origin, snapshot
 from offline.revision_promotion import INPUTS, ROOT, git, qualified, simulate
 from offline.stacked_zip import FEATURE, pull
@@ -28,6 +30,37 @@ def advance(event, env):
             or git("log", "-1", "--full-history", "--format=%H", before + ".." + after, "--", *INPUTS)):
         raise ValueError("non-forward push or changed delivery inputs")
     return branch
+
+
+def activity(branch, tip):
+    """Read the ref update independently of Actions runs and their logs."""
+    ref = "refs/heads/" + branch
+    url = f"repos/{PROJECT}/activity?ref={quote(ref, safe='')}&direction=desc&per_page=1"
+    for delay in (0, 2, 4, 8):
+        if delay:
+            time.sleep(delay)
+        rows = json.loads(check_output(["gh", "api", url], timeout=30))
+        if not rows or rows[0]["after"] != tip:
+            continue
+        row, = rows
+        if (row["ref"] != ref or row["activity_type"] not in ("push", "pr_merge", "merge_queue_merge")
+                or type(row["id"]) is not int or row["id"] <= 0
+                or not re.fullmatch("[0-9a-f]{40}", row["before"])
+                or row["before"] in (tip, "0"*40)):
+            raise ValueError("invalid protected activity")
+        # UTC seconds and a deterministic tie-break for simultaneous updates.
+        stamp = time.strptime(row["timestamp"], "%Y-%m-%dT%H:%M:%SZ")
+        return (stamp[:6], row["id"], row["before"])
+    raise ValueError("missing current protected activity")
+
+
+def owner(tips, base, branch, before):
+    # The original fork has not advanced and cannot own this pair.
+    updates = {name: activity(name, tip) for name, tip in tips.items() if tip != base}
+    if (branch not in updates or updates[branch][2] != before
+            or len({row[1] for row in updates.values()}) != len(updates)):
+        raise ValueError("inconsistent protected updates")
+    return max(updates, key=updates.get), updates
 
 
 def select(event, env):
@@ -58,52 +91,24 @@ def select(event, env):
             raise ValueError("incompatible protected history")
     chain = snapshot(pr, protected=(base, tips[target]))
     values = qualified(pr, origin, receiver, historical_base=base)
+    selected, updates = owner(tips, base, branch, event["before"])
     if any(live_tip(name) != tip for name, tip in tips.items()):
         raise ValueError("protected tips moved during selection")
-    receipt = fingerprint([branch, event["before"], tips, chain, origin, values, receiver])
+    receipt = fingerprint([branch, event["before"], tips, updates, chain, origin, values, receiver])
     # The two pushes differ in ref, range and run ID, but promote the same ZIP and tips.
     delivery = fingerprint([PROJECT, tips, origin, values])
-    return pr, dict(values, origin=origin, receipt=receipt, delivery=delivery,
+    return pr, dict(values, origin=origin, receipt=receipt, delivery=delivery, owner=selected,
                     release=tips[target], main=tips["main"])
-
-
-def completed(peer, sha, delivery):
-    """Look only at the other protected push while holding the shared workflow queue."""
-    page = api(f"runs?event=push&head_sha={sha}&per_page=100")
-    if page["total_count"] != len(page["workflow_runs"]):
-        raise ValueError("incomplete protected run inventory")
-    for previous in page["workflow_runs"]:
-        if previous["path"] != ".github/workflows/protected-lambda.yml" or previous["head_branch"] != peer:
-            continue
-        if (previous["event"] != "push" or previous["head_sha"] != sha or previous["run_attempt"] != 1
-                or previous["repository"]["id"] != REPO or previous["head_repository"]["id"] != REPO):
-            raise ValueError("unexpected protected run")
-        if previous["status"] in ("queued", "pending", "waiting", "requested"):
-            continue
-        if previous["status"] != "completed":
-            raise ValueError("peer still active in serialized workflow")
-        if previous["conclusion"] != "success":
-            continue
-        run_id = previous["id"]
-        log = check_output(["gh", "run", "view", str(run_id), "-R", PROJECT, "--log"],
-                           encoding="utf-8", timeout=90)
-        # A skipped peer must not block the next, different pair.
-        marker = (r"^resume-protected\t(?:Resume Main\t\S+ Protected completion"
-                  r"|Verify both protected tips and original Feature receipt\t\S+ Duplicate protected promotion)")
-        key, = re.findall(marker + f" {run_id} " + r"([0-9a-f]{64})$", log, re.M)
-        if key == delivery:
-            return True
-    return False
 
 
 def run(event, env):
     pr, values = select(event, env)
+    if event["ref"] != "refs/heads/" + values["owner"]:
+        if "STAGE" in env:
+            raise ValueError("only the selected push can promote")
+        print("Suppressed peer push", env["GITHUB_RUN_ID"], values["delivery"], values["owner"])
+        return
     if "STAGE" not in env:
-        peer, tip = (("main", values["main"]) if event["ref"] != "refs/heads/main"
-                     else (pr["base"]["ref"], values["release"]))
-        if completed(peer, tip, values["delivery"]):
-            print("Duplicate protected promotion", env["GITHUB_RUN_ID"], values["delivery"])
-            return
         with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
             print("promote=true", file=out)
             for key in ("producer", "artifact", "receipt"):
@@ -114,6 +119,9 @@ def run(event, env):
         raise ValueError("protected snapshot changed")
     path, = Path(env["INCOMING"]).iterdir()
     env.pop("GH_TOKEN", None)
+    # Keep the claim on ambiguous failure. Never replay a stage in the same workspace.
+    claim = Path(env["RUNNER_TEMP"]) / f"protected-{values['delivery']}-{stage}"
+    claim.touch(exist_ok=False)
     simulate(pr, dict(EXPECTED=values["digest"], EXECUTOR=values["executor"]), path,
              values["origin"], values["release"], values["main"] if stage == "main" else None,
              tree=":" + ROOT.as_posix())

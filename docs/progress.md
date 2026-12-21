@@ -1,6 +1,10 @@
 # Engineering checkpoint
 
-## Duplicate protected pushes
+## One eligible push per pair
+
+The protected workflow elects one ref from repository activity instead of inspecting peer Actions completions. The receipt binds both activity records. Each stage takes an exclusive local claim. Tests simulate a separate runner without the peer log and an interruption after Main readback. Missing Feature qualification or unresolved ref activity blocks promotion. The trigger remains unqualified on real protected branches.
+
+## Previous duplicate check
 
 The second event checks the peer's successful run for the same delivery before downloading the ZIP. The PR exercises both orders with temporary Git branches and simulated peer logs, including a stale pair, failed run, incomplete history and conflicting markers. The protected trigger and live history lookup remain unverified on protected refs.
 

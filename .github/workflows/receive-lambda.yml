@@ -140,7 +140,7 @@ jobs:
           INCOMING: ${{ runner.temp }}/incoming
           PYTHONPATH: adapters/cloud-aws:adapters/iac-opentofu
         run: python -B -m offline.resume_zip
-      - name: Verify isolated advances and suppress duplicate promotions with the original ZIP
+      - name: Prevent duplicate promotions without peer logs or a completion marker
         env:
           REHEARSAL_ZIP_DIR: ${{ runner.temp }}/incoming
           PYTHONPATH: adapters/cloud-aws:adapters/iac-opentofu

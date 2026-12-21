@@ -20,7 +20,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/simulation
-      - name: Verify both protected tips and original Feature receipt
+      - name: Select one protected push and verify original Feature receipt
         id: selection
         env:
           GH_TOKEN: ${{ github.token }}

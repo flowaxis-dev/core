@@ -1,4 +1,5 @@
 from contextlib import chdir
+import json
 import os
 from pathlib import Path
 import shutil
@@ -41,7 +42,7 @@ class ProtectedTests(unittest.TestCase):
                 self.assertRaises(ValueError, flow.advance, self.event, self.env)
 
     def test_stale_receipt_blocks_release_and_main(self):
-        with patch.object(flow, "select", return_value=({}, {"receipt": "fresh"})), patch.object(flow, "simulate") as run:
+        with patch.object(flow, "select", return_value=({}, {"receipt": "fresh", "owner": "main"})), patch.object(flow, "simulate") as run:
             for stage in ("release", "main"):
                 self.assertRaises(ValueError, flow.run, self.event, dict(self.env, STAGE=stage, RECEIPT="stale"))
             run.assert_not_called()
@@ -70,39 +71,52 @@ class ProtectedTests(unittest.TestCase):
         for blocked in ("upload-artifact", "go build", "package_go", "workflow_dispatch", "id-token"):
             self.assertNotIn(blocked, raw)
 
-    def history(self, branch, sha):
-        run = dict(id=60, path=".github/workflows/protected-lambda.yml", head_branch=branch,
-                   event="push", head_sha=sha, repository={"id": flow.REPO}, head_repository={"id": flow.REPO},
-                   status="completed", conclusion="success", run_attempt=1)
-        return dict(total_count=1, workflow_runs=[run])
+    def test_activity_is_scoped_and_waits_for_the_exact_tip(self):
+        branch = "release/0.1.0"
+        row = dict(ref="refs/heads/" + branch, after=self.after, before=self.before,
+                   id=123, activity_type="pr_merge", timestamp="2026-12-20T23:59:00Z")
+        with patch.object(flow, "check_output") as read, patch.object(flow.time, "sleep"):
+            read.side_effect = ["[]", json.dumps([dict(row, after=self.before)]), json.dumps([row])]
+            self.assertEqual(flow.activity(branch, self.after)[1:], (123, self.before))
+            self.assertIn("activity?ref=refs%2Fheads%2Frelease%2F0.1.0&direction=desc&per_page=1",
+                          read.call_args.args[0][-1])
+            read.side_effect = None
+            for bad in ([], [row, row], [dict(row, ref="refs/heads/main")], [dict(row, activity_type="force_push")],
+                        [dict(row, before="0"*40)], [dict(row, timestamp="bad")], [dict(row, id=True)]):
+                read.return_value = json.dumps(bad)
+                self.assertRaises(ValueError, flow.activity, branch, self.after)
 
-    def test_only_verified_completions_suppress_promotion(self):
-        page = self.history("main", self.after)
-        run = page["workflow_runs"][0]
-        key = "a"*64
-        marker = "resume-protected\tResume Main\t2026-12-20T00:00:00Z Protected completion 60 " + key
-        with patch.object(flow, "api", return_value=page), patch.object(flow, "check_output") as log:
-            for invalid in ("", marker.replace("60 ", "61 "), marker.replace("Main", "Release"), marker+"\n"+marker):
-                log.return_value = invalid
-                self.assertRaises(ValueError, flow.completed, "main", self.after, key)
-            log.return_value = marker
-            self.assertFalse(flow.completed("main", self.after, "b"*64))
-            self.assertTrue(flow.completed("main", self.after, key))
-            log.return_value = marker.replace("Resume Main", "Verify both protected tips and original Feature receipt").replace(
-                "Protected completion", "Duplicate protected promotion")
-            self.assertFalse(flow.completed("main", self.after, "b"*64))
-            log.reset_mock()
-            for field, bad in (("head_sha", self.before), ("repository", {"id": 7}), ("run_attempt", 2),
-                               ("event", "pull_request"), ("status", "in_progress")):
-                with patch.dict(run, {field: bad}):
-                    self.assertRaises(ValueError, flow.completed, "main", self.after, key)
-            for field, bad in (("path", "other"), ("head_branch", "unrelated"), ("conclusion", "failure"),
-                               ("status", "queued")):
-                with patch.dict(run, {field: bad}):
-                    self.assertFalse(flow.completed("main", self.after, key))
-            page["total_count"] = 2
-            self.assertRaises(ValueError, flow.completed, "main", self.after, key)
-            log.assert_not_called()
+    def test_same_pair_has_one_owner_regardless_of_event_order(self):
+        tips = {"release/0.1.0": "2"*40, "main": "3"*40}
+        for release, main, expected in ((1, 2, "main"), (2, 1, "release/0.1.0")):
+            with patch.object(flow, "activity", side_effect=lambda name, tip: (
+                    (2026, 12, 20, 12, 0, 0), main if name == "main" else release, self.before)):
+                for branch in tips:
+                    selected, _ = flow.owner(tips, self.before, branch, self.before)
+                    self.assertEqual(selected, expected)
+                self.assertRaises(ValueError, flow.owner, tips, self.before, "main", "4"*40)
+        with patch.object(flow, "activity", side_effect=[((2026, 1, 2), 1, self.before),
+                                                        ((2026, 1, 1), 2, self.before)]):
+            self.assertEqual(flow.owner(tips, self.before, "main", self.before)[0], "release/0.1.0")
+        with patch.object(flow, "activity", return_value=((2026,), 1, self.before)):
+            self.assertRaises(ValueError, flow.owner, tips, self.before, "main", self.before)
+
+    def test_claim_survives_interruption_before_completion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            incoming = Path(tmp, "incoming")
+            incoming.mkdir()
+            (incoming / "sample.zip").touch()
+            values = dict(owner="main", receipt="fresh", delivery="a"*64, digest="d"*64, executor="e"*40,
+                          origin=self.before, release=self.after, main="3"*40)
+            with (patch.object(flow, "select", return_value=({}, values)), patch.object(flow, "simulate") as simulate,
+                  patch.object(flow, "print", create=True, side_effect=OSError("lost completion"))):
+                for stage in ("release", "main"):
+                    env = dict(self.env, INCOMING=incoming, RUNNER_TEMP=tmp, GITHUB_OUTPUT=Path(tmp, "out"),
+                               STAGE=stage, RECEIPT="fresh")
+                    self.assertRaises(OSError, flow.run, self.event, env)
+                    self.assertRaises(FileExistsError, flow.run, self.event, env)
+                    simulate.assert_called_once()
+                    simulate.reset_mock()
 
     def test_isolated_release_and_main_with_fixed_feature(self):
         self.rehearse(False)
@@ -159,6 +173,8 @@ class ProtectedTests(unittest.TestCase):
             values = dict(producer=int(os.getenv("PRODUCER", "5")), artifact=int(os.getenv("ARTIFACT", "9")),
                           executor="e"*40, digest=os.getenv("DIGEST", "a"*64))
             with (patch.object(stack, "pull", side_effect=drafts.get), patch.object(flow, "pull", side_effect=drafts.get),
+                  patch.object(flow, "activity", side_effect=lambda name, tip: (
+                      (2026, 12, 20, 12, 0, 0), 2 if tip == after else 1, anchor)),
                   patch.object(flow, "previous_origin", return_value=origin),
                   patch.object(flow, "qualified", return_value=values) as checked,
                   patch.object(stack, "live_tip", side_effect=refs.get), patch.object(flow, "live_tip", side_effect=refs.get)):
@@ -171,10 +187,9 @@ class ProtectedTests(unittest.TestCase):
                     refs.update({target: peer, "main": peer, branch: after})
                     event = dict(self.event, ref="refs/heads/"+branch, before=anchor, after=after)
                     env = dict(self.env, GITHUB_REF=event["ref"], GITHUB_SHA=after, INCOMING=incoming,
-                               GITHUB_OUTPUT="result")
+                               GITHUB_OUTPUT="result", RUNNER_TEMP=tmp)
                     decision = Path(f"selection-{len(receipts)}")
-                    with patch.object(flow, "api", return_value=dict(total_count=0, workflow_runs=[])):
-                        flow.run(event, dict(env, GITHUB_OUTPUT=decision))
+                    flow.run(event, dict(env, GITHUB_OUTPUT=decision))
                     self.assertIn("promote=true", decision.read_text().splitlines())
                     _, selection = flow.select(event, env)
                     self.assertEqual(checked.call_args.kwargs["historical_base"], anchor)
@@ -182,22 +197,29 @@ class ProtectedTests(unittest.TestCase):
                     receipts.add(selection["receipt"])
                     flow.run(event, dict(env, STAGE="release", RECEIPT=selection["receipt"]))
                     receipt = Path("result").read_text().splitlines()[-1].split("=")[1]
-                    with patch.object(flow, "print", wraps=print, create=True) as output:
-                        flow.run(event, dict(env, STAGE="main", RECEIPT=receipt))
-                    output.assert_any_call("Protected completion", "60", selection["delivery"])
+                    main_env = dict(env, STAGE="main", RECEIPT=receipt)
+                    if simultaneous and branch == "main":
+                        # Crash at the first log write after simulated PROD readback.
+                        with patch.object(flow, "print", create=True, side_effect=OSError("lost marker")):
+                            self.assertRaisesRegex(OSError, "lost marker", flow.run, event, main_env)
+                        print("Interrupted before completion", selection["delivery"], selection["artifact"])
+                    else:
+                        flow.run(event, main_env)
                     other = target if branch == "main" else "main"
                     if simultaneous:
                         git("checkout", "-q", "--detach", peer)
                         second = dict(event, ref="refs/heads/"+other, after=peer)
-                        second_env = dict(env, GITHUB_SHA=peer, GITHUB_REF=second["ref"], GITHUB_RUN_ID="61",
-                                          GITHUB_OUTPUT="duplicate")
-                        marker = "resume-protected\tResume Main\tstamp Protected completion 60 " + selection["delivery"]
-                        with (patch.object(flow, "api", return_value=self.history(branch, after)) as history,
-                              patch.object(flow, "check_output", return_value=marker), patch.object(flow, "simulate") as promote):
+                        runner = Path(tmp, "peer-" + str(len(receipts)))
+                        runner.mkdir()
+                        second_env = dict(env, RUNNER_TEMP=runner, GITHUB_SHA=peer, GITHUB_REF=second["ref"], GITHUB_RUN_ID="61",
+                                          GITHUB_OUTPUT=runner / "output")
+                        # No peer Actions run or completion marker is available to this runner.
+                        with patch.object(flow, "simulate") as promote:
                             flow.run(second, second_env)
-                            history.assert_called_once_with(f"runs?event=push&head_sha={after}&per_page=100")
+                            self.assertRaisesRegex(ValueError, "only the selected push", flow.run, second,
+                                                   dict(second_env, STAGE="main", RECEIPT=receipt))
                             promote.assert_not_called()
-                            self.assertFalse(Path("duplicate").exists())
+                            self.assertEqual(list(runner.iterdir()), [])
                         git("checkout", "-q", "--detach", after)
                     refs[other] = child(peer, "newer peer")
                     self.assertRaisesRegex(ValueError, "snapshot changed", flow.run, event,
