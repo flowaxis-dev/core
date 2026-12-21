@@ -40,6 +40,13 @@ def observed_run(page, pr, receiver, source_head, workflow, conclusion):
         raise ValueError("wrong producer")
     if run["status"] != "completed":
         return None
+    if not run["pull_requests"] and pr.get("merged_at"):
+        # GitHub drops the run association after the merge. Bind the branch and a run that predates it.
+        if (run["conclusion"] != conclusion or run["head_branch"] != pr["head"]["ref"]
+                or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", run["created_at"])
+                or run["created_at"] >= pr["merged_at"]):
+            raise ValueError("unqualified PR")
+        return run
     origin, = run["pull_requests"]
     if (run["conclusion"] != conclusion or origin["number"] != pr["number"]
             or any(origin[k]["repo"]["id"] != REPO or origin[k]["sha"] != pr[k]["sha"]
