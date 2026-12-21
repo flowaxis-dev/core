@@ -192,13 +192,14 @@ class ProtectedTests(unittest.TestCase):
             self.assertTrue(all(os.environ.get(k) for k in ("PRODUCER", "ARTIFACT", "DIGEST")))
         # Fixed synthetic Git dates reproduce the exact push on the recovery runner.
         dates = dict.fromkeys(("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"), "2026-12-20T12:00:00Z")
-        with tempfile.TemporaryDirectory() as tmp, chdir(tmp), patch.dict(os.environ, dates):
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
             destination = Path(tmp, "destination")
             destination.mkdir()
 
             def git(*args):
                 return subprocess.check_output(["git", "-c", "user.name=Fixture", "-c",
-                                                "user.email=test@example.invalid", *args], text=True).strip()
+                                                "user.email=test@example.invalid", *args], text=True,
+                                               env=dict(os.environ, **dates)).strip()
 
             git("init", "-q", "-b", "fixture")
             shutil.copytree(fixture, flow.ROOT)
