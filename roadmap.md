@@ -1,0 +1,53 @@
+# Roadmap
+
+Item 03 · [Candidate review](docs/governance.md) covers three offline profiles. Human review, integration and stable publication remain separate decisions.
+
+Item 02 · Reuse the original Go ZIP only when the upload receipt, Feature evidence, current dependency files and unexpired artifact agree.
+
+Item 01 · Same-event recovery implemented in the offline receiver. Acceptance requires one Main effect and confirmation on a separate runner without artifact access.
+
+| Priority | Item | Status | Acceptance |
+| --- | --- | --- | --- |
+| P0 | Organization bootstrap | 14 repositories verified | Verify access and rulesets independently |
+| P0 | Candidate contract + validator | PR #1 | Positive/negative schema tests; CI on exact SHA |
+| P0 | Community defaults and profile | In review | PR and rendered profile review |
+| P0 | Feature routing + Go | PR #1 integration | Build/test, offline IaC, correct PR gating |
+| P0 | Docker validation | PR #1 Buildx | Real Docker build, failure and skip tests |
+| P0 | OpenTofu and AWS adapters | F5 integrated in PR #1 | Keep synthetic authorization and state separate from operational gates |
+| P0 | Release/Main | F6 simulation with seven-day original Feature ZIP across cycles and distinct revisions in PR #1 | Qualify event provenance and durable evidence before real promotion |
+| P0 | Governance and versioning | F7 candidate in review | PR origin checks, identity, protected tags and checks |
+| P0 | Integrated MVP | Offline in PR #1 | Transfer the original Go ZIP across runners and independent PR workflows, validate OpenTofu, recover and promote exact bytes, exercise rollback |
+| Later | Optional IAM bootstrap | Offline preview | Independent authorization and testing |
+| P1 | Python, Terraform | Feature candidate | Qualify independent ZIP evidence and reviewed provider-free validation |
+| P2 | Other runtimes/clouds | Independent previews | Independent contract and integration tests |
+
+No major tag will be released until the corresponding compatibility and integration gates pass.
+F7 in review — validate the exact merge candidate and secret scan before enabling required checks.
+
+- Offline qualification in PR #1 covers OCI manifest reproducibility and signed comparison across runs. Protected signing, storage, registry readback and live approval remain separate gates.
+
+- Python Release and Main in simulation. Keep runtime dependencies and actual Terraform execution outside this profile.
+
+- Origin signing and custody in offline review. Verify no-rebuild delivery and tamper rejection. Managed custody, protected issuer identity, retention, recovery and real deployment authorization remain open.
+
+- Four-runner public fixture check in review. Qualify durable immutable storage and a separately administered issuer before any live use.
+
+- Independent offline countersignature and local append-only archive in review. Track whole-database rollback protection, independent clock and external retention enforcement separately.
+
+- Separate offline witness, rotation and irrevocable key denial in review. Qualify independent administration and protection against coordinated rollback before live use.
+
+- Container-isolated worker, checkpoint outside coordinated snapshots and signed time sessions in offline review. Qualify a separately administered checkpoint, external time authority and recovery from an interrupted checkpoint before live use.
+
+- Delegated append-only checkpoint and external UTC input under offline review. Qualify independently administered receipt escrow, authenticated UTC provenance and interrupted commit reconciliation.
+
+- Two-of-three terminal receipt recovery and offline RFC 3161 verification in review. Qualify independent operators, traceable UTC, root lifecycle, revocation and long-term evidence preservation before live use.
+
+- Historical verification and separately pinned archive policy in offline review. Detached archive timestamps and same-algorithm renewal exercised with disposable authorities.
+
+- Direct test TSA CRL capture and signed append-only review policy updates in offline review. Direct issuer OCSP and planned owner transfer are now covered offline. Offline tests also cover delegated OCSP and owner loss or compromise. SHA-256 to SHA-384 archive migration and signed operator receipts are covered offline. Reference operator transfer, emergency recovery and a separately signed custody chain are covered offline. Witness recovery and ordered guardian replacement are covered offline. Dual deposits and read-only reconciliation after concurrent loss of custody roles are covered offline. A separate local re-enrollment drill checks two decisions, six fresh acceptances and one simulated resumption. A separate SQLite supervisor checks one-sided rollback and interrupted writes. A third receipt chain detects coordinated restoration of the ledger and supervisor. A detached current pin also detects restoration of all three stores. A separate offline custodian reserves receipts before local commit and reconciles missing confirmations. An explicit recovery path can complete an exact outstanding reservation after local rollback. The custodian can restore a pinned logical snapshot and authenticate private pipe exchanges. An operator registry retains authenticated checkpoints across planned rotation, revocation and recovery. Two independent local mirrors support one lost operator receipt and fresh-file registry restoration. Single-mirror replacement and joint primary and receipt recovery are exercised offline. Activation rollback is tested. Two signed keeper journals and a separately pinned commit receipt support full set reconstruction offline. Verified keeper restoration, one preauthorized standby per slot and partial local deposit recovery are covered offline. New escrow-v3 enrollments support replenishment of spent slots and joint keeper recovery under an independent approval. Authority rotation, preauthorized succession and recovery from a detached export archive are exercised offline. Preauthorized joint succession and pinned replica recovery with fresh-path replenishment are covered offline. Recovery of working pins and detection of coordinated replica rollback are covered offline with paired reference stores and an optional external sequence floor. Managed offline runs advance the protected generation automatically and replace one or both missing working stores. New supervised enrollments also recover one or both missing controls automatically, including interrupted replacements. The retained offline profile now separates the checkpoint from backups and automatically rebuilds a lost operator host. New supervised sessions fence previous writers and restore missing anchor and vault domains automatically from independent state and signed keeper histories. The external custody profile also restores the supervisor and rejects isolated filesystem copies under a common locking authority. Offline migration rebuilds a fresh storage generation on directory or authority loss, with transactional route switching and replicated authority. An exclusive local restart restores one missing gate from two agreeing peers, preserving the active storage route and rejecting retired origins. Physical relocation, loss of gate quorum, production chains and operational authorization still require qualification.
+
+- Go Lambda offline custody in PR #1. Compare two distinct successful Core PR runs against one witnessed ZIP. Same-run hosted transfer is limited to the public Go example. Production retention remains unqualified.
+
+- Exercise the original Go ZIP across separate Feature, Release and Main drafts with multi-commit histories. Protected integration and production remain unqualified.
+
+- Automatic resumption on Feature advances with multi-commit qualification and no rebuild during promotion. A read-only protected push workflow serializes isolated and simultaneous advances on compatible histories. Both protected tips are checked again before each stage. Elect one push before download from repository activity. Test loss of peer logs and failure before completion. Keep the original Feature evidence mandatory. Activation and a real protected push remain unverified until integration.

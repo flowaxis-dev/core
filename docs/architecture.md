@@ -1,0 +1,31 @@
+# Architecture — candidate v1
+
+## Boundaries
+
+`core` owns the contract, routing, source control, Docker validation, PR/tag creation and common checks. `runtime-*` owns language setup, build, test and package. `iac-*` owns validate/plan/apply. `cloud-*` owns cloud identity, publish and deployment. `bootstrap` provides generic administrative IaC. Actual account-specific administration is separate and private. References use public major versions such as `@v1`; only a controlled release identity may update major refs. Retain exact immutable SHAs and release records for audit and rollback.
+
+## Promotion
+
+| Trigger | Sequence |
+| --- | --- |
+| Push `feature/**`, `fix/**`, `dev/**` | source-control → parallel build/test/container build when required → offline IaC validate → create PR to release |
+| Integrated change on `release/**` with HOM enabled | publish → plan → approved exact-plan apply → deploy → create PR to main |
+| Integrated change on `release/**` with HOM disabled | governance and config validation → create PR to main; no cloud operations |
+| Integrated change on `main` | publish → plan → approved exact-plan apply → deploy → tag |
+
+Use PR checks on the actual candidate merge revision; verify integrated revision before deployment. Source/target rules must prohibit direct feature-to-main promotion. Initial creation of release branches from main must not trigger deployment or empty promotion PRs. If multiple releases are eligible, fail closed until an explicit destination is selected. Do not auto-merge. Main and release are protected, zero required third-party approvals for solo development, no bypass. Add required CI checks only after their check names and behavior are verified.
+
+## Contract
+
+The candidate schema covers Go on AWS (Lambda ZIP and ECS/EC2 OCI) and a Python Lambda ZIP with Terraform. Feature limits Go to OpenTofu and Python to the reviewed Terraform module. The schema supports configuration syntax only; deployment adapters remain planned. HOM must be explicitly enabled or disabled; PROD must be configured. Account IDs are strings. The account and region in YAML are not an authorization source: protected configuration and IAM trust must bind repository, environment, account and role. Validate identity with STS before operations.
+
+ECS and EC2 require `app/Dockerfile`, context `app/`, no overrides. Feature validates actual image build on a disposable runner without publication or AWS credentials. Lambda ZIP does not require Docker. See `docs/adr/0001-container-build.md`.
+
+## Pending design gates
+
+- Define exact release selection and safe branch creation event handling.
+- Bind all stages to reviewed commits, artifacts, and destination; resolve promotion versus rebuild across merge commits.
+- Define the cloud adapter ownership boundary between IaC-managed configuration and application deployment to avoid drift and double writes.
+- Qualify read-only plan, private evidence storage, exact-plan approval, and stale-plan rejection; no automatic destroy.
+- Configure GitHub App or scoped automation identity for PR creation, required checks and major tag publishing. No credentials in public repositories.
+- Do not interpret the candidate schema or local tests as authorization for real AWS writes.

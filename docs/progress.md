@@ -1,0 +1,262 @@
+# Engineering checkpoint
+
+## v1 compatibility review (item 03)
+
+The governance suite checks profile scope and uniqueness, release-target coverage, adapter repositories, setup versions and the merge job dependencies. EC2 remains an external build pilot. The [review checklist](governance.md) separates the original ZIP handoff from Library checks. No profile, version, pin or publication status changed.
+
+## Go ZIP reuse (item 02)
+
+The receiver now checks the original build log alongside the preview and Actions inventory. A replacement ID is rejected even for identical bytes. The checkout must contain both Go module files with the qualified contents. Regression cases in tests/test_hosted_zip.py cover drift, expiry, missing or duplicate receipts and mismatched jobs. See [the evidence boundary](promotion-simulation.md#go-zip-reuse).
+
+## Same-event recovery (item 01)
+
+The receiver interrupts Main after simulated readback and before its completion log. The confirm-delivery job reconstructs the same push and checks the target snapshot without downloading or rebuilding the ZIP. Tests cover missing, incomplete and mismatched state and a second Main attempt. This drill depends on a surviving job output.
+
+## One eligible push per pair
+
+The protected workflow elects one ref from repository activity instead of inspecting peer Actions completions. The receipt binds both activity records. Each stage takes an exclusive local claim. Tests simulate a separate runner without the peer log and an interruption after Main readback. Missing Feature qualification or unresolved ref activity blocks promotion. The trigger remains unqualified on real protected branches.
+
+## Previous duplicate check
+
+The second event checks the peer's successful run for the same delivery before downloading the ZIP. The PR exercises both orders with temporary Git branches and simulated peer logs, including a stale pair, failed run, incomplete history and conflicting markers. The protected trigger and live history lookup remain unverified on protected refs.
+
+## Concurrent protected pushes
+
+The protected runs share one queue. Each reads both live tips, checks their paths from the historical fork and simulates Release and Main at their respective revisions. The receiver tests both event orders with a fixed Feature, stale receipts, movement during selection and reverted peer changes. Protected activation remains pending integration.
+
+## Recovery after a failed test update
+
+The first CI run found a test coupled to the final position of Resume Main. It now checks that step by name and verifies the new rehearsal separately. The failed head changed no delivery inputs. A subsequent green Feature run can recheck the successful direct parent when both failures are verified. This cannot qualify an artifact from the failed run or bypass input changes.
+
+## Isolated base resumption
+
+The protected push receiver selects the original successful Feature qualification without waiting for a Feature update. It verifies the live heads, checks the original candidate parentage against the fork, then rechecks both stages. The PR runs a disposable Git rehearsal for each target with the transferred ZIP. Real protected refs remain untouched.
+
+## Receipt portability
+
+Read GitHub logs as UTF-8 on every host. The Windows default encoding failed on a real Actions log during an independent receipt check. This change only affects log reading and preserves the qualified ZIP.
+
+## First resumed qualification
+
+[Feature checks](https://github.com/flowaxis-dev/core/actions/runs/50700363060) at c756bf8 qualified ZIP 17396530067. The [resumption](https://github.com/flowaxis-dev/core/actions/runs/50700363031) checked the live Feature branch against the earlier draft fork and verified the same receipt in both stages, including simulated PROD readback. The intermediate run for eda7ff7 was superseded. The [documentation-only cycle](https://github.com/flowaxis-dev/core/actions/runs/50700878992) at bb9bd37 retained 17396530067 with a fresh receipt. Regression artifact 17395699832 remained separate.
+
+## Automatic draft resumption
+
+On Feature synchronization, qualify changed inputs at the tested tip or reuse the exact verified origin on documentation-only advances. Recheck both draft histories against their fork points and require a fresh Release receipt before simulated Main. The Go Lambda sample rejects embedded null bytes. No real deployment or protected ref changes.
+
+## Stacked Lambda drafts
+
+Added two read-only receivers for multi-commit draft PRs. The Release check validates Feature evidence and the original bytes. Main also verifies the Release receipt and runs the delivery model. Git history tests reject intermediate code drift even after a revert. No protected reference is moved.
+
+## 2026-12-20 · Repeated delivery cycles
+
+The receiver now finds the last delivery input change on the first-parent chain and revalidates its original producer for every synchronized cycle. It rejects missing, unrelated or changed origins. No migration exception remains. Each new regression fixture stays separate from promotion.
+
+## 2026-12-20 · Hosted Lambda retention
+
+New public Lambda ZIP uploads request seven days. The receiver enforces both the original run age and actual artifact expiry. Only the exact one-to-seven-day workflow change qualifies for migration. Private claims and earlier uploads retain their original deadlines.
+
+## 2026-12-19 · Candidate pipeline contract and Go ZIP validation
+
+Initial integration targets `release/0.1.0` from `feature/offline-foundation`.
+See the [pull request and checks](https://github.com/flowaxis-dev/core/pulls?q=is%3Apr+head%3Afeature%2Foffline-foundation) for the exact head and merge candidate. Local scope only. No release or cloud qualification.
+
+24 unit tests plus Lambda and ECS CLI validation.
+
+Next step — Wire normalized parameters and artifact evidence into Feature. Qualify Docker and promotion gates before Release and Main.
+
+## 2026-12-19 · F3 and F4
+
+[PR #1](https://github.com/flowaxis-dev/core/pull/1) runs a read-only Feature matrix on the candidate merge. See [Feature](feature.md) for boundaries and pin updates. The fixtures cover native Go tests, Linux arm64 packaging, ZIP checks, an independent Buildx job for OCI, backend-free validation and a promotion preview. The previous local-only checkpoint is historical.
+
+Core helpers d89fafe2, runtime-go 226376aa and iac-opentofu 72a85950. Run the full suite when changing these. Next qualify provenance and provider policy before any downstream reuse. No artifact publication, AWS validation or real PR creation by Feature.
+
+[First matrix run](https://github.com/flowaxis-dev/core/actions/runs/50474246033) at 2cf3f273 passed 12 jobs and skipped only Lambda Docker. Both previews selected reuse for release/0.1.0. Check the PR for the current head after documentation and permissions tests.
+
+## 2026-12-19 · F5
+
+[PR #1](https://github.com/flowaxis-dev/core/pull/1) adds [offline delivery](delivery-simulation.md) with cloud-aws ef160e51, iac-opentofu 7e7b4ef3 and runtime-go 226376aa. The Feature pins remain unchanged. Five local integration cases cover two distinct Go ZIPs, isolated HOM, identity mismatch, drift, corrupt receipts, replay and explicit rollback. The original 29 Core tests remain independent. See the PR for current merge-candidate CI.
+
+Next design F6 promotion gates with trusted evidence and explicit decisions. The current model owns code promotion in the Lambda adapter and infrastructure in IaC. No real provider execution, credentials, publication or tag.
+
+## 2026-12-19 · F6
+
+[PR #1](https://github.com/flowaxis-dev/core/pull/1) adds [Release and Main simulations](promotion-simulation.md) and shared adapter setup. Five Release and seven Main scenarios cover optional HOM, candidate invalidation, byte-for-byte artifact promotion, fresh checks, readback, replay and simulated immutable application tags. Use the PR checks for the exact merge candidate. F5 and Feature remain independent regression checks.
+
+Next qualify governance, trusted event origin and evidence across runners before enabling writes. No protected ref, real environment or account is used as a simulation target.
+
+## 2026-12-19 · F7 governance
+
+PR #1 verifies merge parents, route, secrets and applicable checks. Review the latest flowaxis-merge job on the current candidate. No ruleset was changed and no major version was published.
+
+The candidate validates contracts/compatibility.json against the checked-in workflows. Feature now uses the executing job SHA for its own tools. Review the [release gates](governance.md) before any integration. Signed attestations, tag protection, live deployment and cross-run authorization remain open.
+
+## Python and Terraform integration
+
+PR #1 adds a third Feature candidate and offline push/PR ZIP comparison. Run python -m unittest discover -s tests. Inspect the three integration groups and the simulation checks on the latest PR revision. External qualification uses flowaxis-dev/runtime-python#1. See docs/governance.md for the evidence model and limitations.
+
+PR #1 adds repeatable OCI exports and detached offline review of paired records. Recheck both external pilots against this revision. The AWS simulation pin now runs its identity and OCI tests with F5. See docs/governance.md for boundaries.
+
+Python promotion uses the same scenarios as Go plus noncanonical ZIP rejection. Thirteen Python tests passed locally. The external signed Feature comparisons remain tied to Core 2af7fd5fd42ef85bd8a59a4e9867cce66e786b18 and are never deployment approval.
+
+PR #1 now exercises [offline custody](custody.md). The producer freezes and signs original artifacts before transport. Fresh receiver processes recover the Go and Python ZIPs for delivery simulation. Test keys are temporary. OCI layouts are supported in the offline harness. Check the latest delivery-simulation and flowaxis-merge results before review.
+
+The pinned custody workflow separates build, issuer, relay and receiver. Local tests covered key substitution, mixed attempts and address drift. The simulation now pins cloud-aws 04e3164efc2d6c25064c7c9222dc28c818e27a22 for rollback checks. Historical receipts retain their own matrix.
+
+The offline retention library verifies a detached signature before archival and at readback. Tests exercise SQL mutation guards, restart, concurrent receivers, expiry and substituted payloads. Only synthetic test keys are generated by CI. The private rehearsal retains a matching public ZIP outside CI. See [custody](custody.md).
+
+The retention controller now requires a separate witness for new slots. A pre-witness reader cannot release new records. Local tests cover restoration of the archive, competing copies, interrupted reservations, key replacement and revocation. The witness must survive independently of the controller snapshot. See [operator procedure](custody.md).
+
+The isolated worker independently validates signed tickets and session time. A separate checkpoint records witness state and a time floor. The private network-disabled container exercise rejected a coordinated archive and witness restore. The time source and three stores remain under one host administrator.
+
+The delegated worker has no journal mount. A separate owner verifies the journal history and prior receipt. Time grants derive from an out-of-band UTC sample with a bounded monotonic lifetime. Local tests exercise rollback, time source loss, stale writers and denied acknowledgements. See [custody](custody.md).
+
+The optional closed-receipt profile verifies a nonce-bound time response and a separate terminal timestamp. Local tests covered all custodian pairs, key aliases, equivocation, stale responses and wrong trust roots. Private rehearsal recovered a closed receipt without opening the supervisor journal. See [custody](custody.md).
+
+The new read-only history path replays certificate checks at signed observation times. Current-time verification remains strict. A future-date test distinguishes chain expiry from preserved historical evidence. Private recovery used archived copies without the original stores. Revocation history remains unavailable for the original synthetic TSA.
+
+The archive now checks the direct test TSA leaf against a preserved CRL at capture and historical review. Legacy software delivery observations remain readable with unavailable status. The signed review policy profile checks a separate owner, ordered versions, an independent head and cumulative key denials.
+
+## Offline issuer status and policy succession
+
+New snapshots preserve a direct issuer OCSP exchange alongside the CRL. Replay checks the original observation time. Four- and five-field snapshots remain inspection-only. Tested planned two-signature ownership transfers, stale heads, retired keys and cumulative denials with disposable identities. No live OCSP requests or operational key changes.
+
+## Delegated OCSP and emergency recovery
+
+The offline archive accepts a dedicated responder certificate as an eighth field. Seven-field direct replies retain their original verification path. Tested revocation, wrong purpose and removal of the delegate. Policy replay now distinguishes planned transfer from loss or compromise. Two external guardians and the successor sign emergency changes. No enrollment or operational key change is performed by CI.
+
+## Archive timestamps and renewal
+
+The offline rehearsal adds a detached archive timestamp and a second seal under a different test authority. Replay requires the reviewed software evidence, original approvals, policy head, ordered root pins and latest archive digest. Renew while previous status remains valid. No original observations, artifact deadlines or deployment permissions change.
+
+## Archive digest migration and reference custody
+
+Tested SHA-256 to SHA-384 timestamp migration, SHA-384 renewal and rejection of downgrade. Detached operator statements bind each root, version, policy head and archive commitments. Tests cover reordered references, stale receipts and overlapping roles. External administration of the operator and latest receipt remains unqualified.
+
+## Reference operator succession and witness custody
+
+Planned handover and emergency recovery use separate authorization rules. Witnessed references bind the authorized operator, receipt and handover to each archive version. The verifier checks the externally retained witness tip and rejects retired signers on new versions. Existing single-operator history remains readable under its original pin. Process separation on a single test host does not establish independent administration.
+
+## Witness and reference guardian succession
+
+The custody verifier replays planned changes, loss and compromise for the witness and either guardian. New keys are effective on the signed version. Exercises include successor checkpoints, authorization with updated guardians, retired keys and missing votes. The original operator-only and witnessed formats remain readable. This profile does not replace the separate review-policy guardians.
+
+## Concurrent custody losses
+
+Two separate keepers can replay witnessed history and sign identical deposits. Read-only reconciliation checks the current enrollment, expected witness tip and deposit digest and identifies affected role fingerprints. Tests cover all eleven combinations of two or more unavailable roles and conflicting, stale, missing or duplicated proofs. No automated re-enrollment or external service is involved.
+
+## Controlled re-enrollment exercise
+
+A local simulator checks the full reconciled incident, explicit two-person enrollment, six participant acceptances and a separate release challenge. Operator and witness prove control of the new keys for a synthetic check. SQLite serializes competing attempts in the same ledger. Read-only inspection verifies the signed transcript and externally retained receipt. The original scope stays frozen.
+
+## Guarded drill recovery
+
+Enrollment signatures and release challenges bind the supervisor-issued ledger identity. A second database retains logical state digests. Checks cover stale copies, mismatched identities, schema changes, missing files, interruption before commit, lost acknowledgements and concurrent consumption. Recovery reuses the durable challenge or verifies the completed receipt. This two-file profile is now restricted to pinned inspection.
+
+## Coordinated rollback drill
+
+A separate receipt database advances with the supervisor and enrollment ledger. Tests restore the pending pair after consumption, substitute or omit custody, change an earlier supervisor state and restore all three files against a retained tip. Pending and completed recovery still use the original signatures. The offline writer shares a host with the stores. Independent administration and durable external pin transfer remain open.
+
+## Durable receipt handoff
+
+The independent profile reserves a receipt before local commit and confirms it afterwards. Tests exercise lost initial and enrollment confirmations, a lost final response, a failed local commit after reservation, mismatched acknowledgements, stale snapshots, forks, missing sequences and profile downgrade. The three-file profile remains available. The independent profile assumes trusted channel routing and durable custodian state. An unmatched reservation freezes the drill pending independent reconciliation.
+
+## Outstanding reservations
+
+An explicit recovery path reconstructs bootstrap, enrollment or simulated probe state and compares its receipt with the isolated custodian before committing. Tests cover interrupted preparation, changed evidence, missing or substituted nonces, replay of confirmed receipts, concurrent completion and restoration of all three local files. The channel now forwards a sixth field on enrollment preparation. Older confirmed histories remain readable. Recovery of the custodian itself and independent administration remain open.
+
+## Custodian recovery and authenticated pipes
+
+Logical snapshots preserve the exact ordered reservations, confirmations and enrollment nonces under a separately retained SHA-384 checkpoint. A new private pipe profile authenticates both directions with a dedicated shared key and fresh challenges. Tests exercise restoration of a pending operation, live rollback, conflicting snapshots, invalid histories, replay, response tampering and lost acknowledgements. Shared-host rehearsal cannot establish independent administration. Key rotation and protection of the external checkpoint remain open.
+
+## Channel key lifecycle and checkpoint retention
+
+An operator-owned SQLite history retains the active key fingerprint and the authenticated custodian checkpoint. The pipe binds both endpoints to the pinned history receipt. Tests cover rotation with a pending enrollment, revocation, out-of-band replacement, retired keys, stale or missing history, concurrent rotation, unbound greetings and a lost acknowledgement followed by rotation. Independent administration, automatic recovery of a lost operator receipt and host-level isolation remain open.
+
+## Operator receipt reconciliation and coordinated rollback
+
+A mirrored channel registry checks two role-bound copies on each operation. Tests cover one missing receipt after rotation or revocation, rollback of the custodian and operator with an old receipt and either mirror, failure of the last insert, lost primary recovery, profile downgrade and a matching but illegal successor. Existing single-file drills retain their original inspection path. The three files share a trusted local writer. Replacing a lost mirror and independent administration remain open.
+
+## Mirror replacement and joint loss
+
+The operator can replace either fenced mirror from the primary and surviving mirror under a current receipt. Activation appends a role-specific event without changing the channel key, revocation or custodian checkpoint. Tests cover missing and corrupt files, a concurrent writer, stale evidence and sequential replacement during pending enrollment. Joint loss recovery requires two agreeing mirrors, an independent predecessor and the exact intent retained before the last commit. A failed retention callback prevents the registry append. The rehearsal assumes trusted retention and an operator who fences retired files.
+
+Mirror history copy and activation now commit together. Failure during intent retention leaves the new file without usable history. The supervisor must fence the previous slot, preserve the interrupted file and use a fresh path for a verified retry.
+
+## Signed precommit custody and multiple lost registry files
+
+New mirrored enrollments can bind two independently pinned Ed25519 keepers. Both must persist and sign each intent before local commit. A separate recovery path replays both histories to an externally retained commit receipt and activates three fresh files together. Tests exercise stale, missing, swapped and divergent proofs, lost acknowledgements, a local abort after both signatures, downgrade rejection and revocation across reconstruction. The legacy digest profile remains separate. The exercise assumes trusted keeper processes, controlled access to their input and external fencing of retired paths.
+
+## Intent keeper recovery and interrupted deposits
+
+The optional escrow-v2 enrollment commits two ordered standby keys alongside the original pair. A keeper can restore its archived signatures to a fresh journal. Each slot can transition once with the other active keeper and its own standby. The channel remains revoked across maintenance. The operator can restart an interrupted local change from a trusted receipt and a separately retained intent. Reconciliation verifies the full signed prefix and each pending signature before requesting any deposit. Tests cover both activation orders, loss of an activation receipt, stale keys, invalid proofs, missing acknowledgements, replay and external operations. A local drill replaced both keepers sequentially after an interruption during the first activation. Independent host administration and replenishment of spent standbys remain open.
+
+## Standby replenishment and simultaneous intent keeper loss
+
+The optional escrow-v3 enrollment adds a distinct recovery authority to the original pair and their two standbys. Both active keepers confirm each renewal after the incoming standby accepts the spent slot. Joint recovery consumes both current standbys and suspends the channel. Each approval binds the identity, committed predecessor and ordered successors. Historical verification replays the changes from enrollment. Tests cover two recovery cycles, interrupted activation and renewal, stale or foreign approvals, historical key reuse, legacy profiles and full registry reconstruction. A separate authority succession procedure and recovery with incomplete exports remain open.
+
+## Authority succession and lost keeper exports
+
+The escrow-v3 history can now record a planned handover or a separately nominated emergency successor. The current authority and candidate sign nomination and planned rotation. Emergency recovery requires a new signature from the nominee, consumes that nomination and suspends the channel. Both active keepers sign each transition. Replaying the history selects the correct authority for subsequent joint keeper recovery.
+
+A detached archive preserves the exact signed pair without private keys. Recovery checks a separately held digest, both signature chains and the external current receipt. Tests cover partial activation, stale acceptance, retired authority rejection, missing exports, corruption and rollback. Simultaneous loss of signing roles and loss of all copies of a signed entry still require suspension.
+
+## Joint authority and keeper loss with redundant archives
+
+A separate opt-in authorization binds the existing authority, nominee and ordered standby pair. Any change of roles cancels it. Joint recovery consumes the nominee and both reserves in one operator transaction, requires all three incoming signatures and suspends the channel. A single matching archive can recover both original signed journals under external pins. Tests cover interruption, invalidation, stale approvals, stale majorities, corrupt and missing files, readback and total loss. Independent failure domains and external pin recovery remain separate operational requirements.
+
+## Recovering export references and rejecting coordinated rollback
+
+A supervisor can enroll two fixed live reference stores at a trusted commit. They retain the original public policy, identity and successive committed receipts and archive digests. Both reserve the exact next intent before keeper deposits. Recovery waits for confirmation of the registry commit and all configured replicas. Tests cover stale working pins and replicas, a restored reference store, an external generation floor, interrupted deposits, failed reservation writes, mirror replacement and a full registry rebuild. This local SQLite exercise assumes trusted storage and path control. If both live stores are restored together, detection needs a separately protected current generation floor. Recovery after loss of a live store remains open.
+
+## Automatic reference replacement and protected generation
+
+ManagedTrust starts a new supervised run or reconnects an existing one without interactive pins. The supervisor creates both signed export copies after a registry commit and confirms the receipt, digest and sequence in two protected controls and two working stores. Missing working files are reconstructed at new names before use. Restart completes an eligible interrupted deposit or pending publication and verifies the committed state. Existing conflicting files and lost controls block recovery.
+
+Tests cover single and double loss, stale histories, interrupted publication, lost acknowledgement, a partial deposit and preservation of damaged files. A six-process local drill advanced five generations and replaced three working files without a supplied hash or counter. Legacy export runs retain their original inspection contract. All stores in this drill share a host.
+
+## Automatic recovery of protected controls
+
+New managed enrollments bind the complete confirmed and pending histories and active routes to the supervisor root. Restart can restore one or both missing controls with no caller input. Seven regression tests cover loss after revocation, interruption, concurrent restart, partial deposits, stale replicas, root rollback, profile downgrade and insufficient evidence. Static-root enrollments keep their existing inspection path. Independent retention of the root across host loss remains open.
+
+## Independent root retention and automatic operator recovery
+
+The retained profile keeps the root outside the operator host and its archive vault. On restart the supervisor reconstructs a missing registry and both mirrors from verified signed history, reserves a rebuild and resumes interrupted publication. Eleven regression cases exercise loss, concurrent restart, interruption, stale backups, missing proof and policy mismatch. The private offline drill preserved revocation through two consecutive operator losses and a further restart. Physical separation, independent writer fencing and recovery after loss of the retained domains remain outside this simulation.
+
+## Session fencing and trust domain restoration
+
+The fenced profile serializes takeovers against active sessions and rejects old writers even at the same receipt. The independent supervisor records confirmed history, reservations and routes in the same transaction as the vault and anchor. A new session can restore both domains alongside the operator. Nine regression cases include interrupted installation, live takeover, simultaneous loss during revocation, stale backups and missing supervisor state. Legacy fixtures retain their original restart contracts. Independent physical storage and loss of the supervisor itself remain unqualified.
+
+## Automatic supervisor replacement and isolated copy rejection
+
+New fenced enrollments separate the locking authority from the recoverable supervisor. Resume restores a missing supervisor from the independently committed session and checkpoint. Takeovers check the enrolled deployment and database identities. A copied deployment cannot issue a session from its local state. Nine new tests exercise interrupted and concurrent replacement, joint loss during revocation, isolated copies, orphaned journals and stale session replay. The earlier supervisor-loss regression now exercises loss of the independent authority. All checks assume a trusted local filesystem and surviving keeper services.
+
+## Storage migration and authority continuity
+
+The original logical path follows the active storage generation. The supervisor can migrate proactively or on loss of the active directory or either authority record. The common gate commits the new route and retires surviving sources before reconstruction can write a keeper event. Twelve regression cases cover the previous layout, planned and automatic migration, concurrency, reservation checks, interrupted switches and rejection of old authority records. The exercise assumes a surviving common gate and at least one enrolled authority. Physical device failover is outside this local profile.
+
+## Automatic recovery of a missing gate
+
+Three fixed gate slots protect a common storage route. A restart can replace one missing slot before admitting writers. Route changes and retirement of available source authorities commit together. A verified legacy gate upgrades on restart and the authority format marker prevents reusing that upgrade path. Tests cover single-slot loss, migration, concurrent recovery, replay, conflicting survivors, journal ambiguity and interruption. This remains an offline exercise under a common filesystem locking authority.
+
+## 2026-12-20 - Go Lambda and OpenTofu consolidation
+
+Replaced the default Go package in delivery with the declarative Feature phases. A separate Lambda workflow output binds the reproduced ZIP to the same release PR attempt. OpenTofu validation precedes sealing. Delivery covers both received ZIPs through simulated Main and verifies publisher bytes. Profile versions come from the compatibility matrix. Preview and promotion share release syntax. Added regressions for evidence drift, IaC failure, invalid refs and non-boolean merge fields.
+
+Use the current PR checks for acceptance. No cross-run Go transport, production identity, real AWS operation or major alias is enabled. Keep recovery experiments separate from the consumer path.
+
+## 2026-12-20 - Witnessed Go ZIP between PR runs
+
+Added offline.go_zip over the existing ticket, witness and single-consumption ledger. A second successful PR run must match the complete Lambda example and report the same ZIP. Tests cover restart, replay, incomplete storage, drift, stale or premature runs, foreign callers and invalid ZIPs. The private controller retains reproduced bytes separately from CI. The hosted workflow and adapter pins are unchanged. No publication or production rollout.
+
+## 2026-12-20 - Original ZIP handoff between hosted runners
+
+The internal Lambda build uploads only its verified ZIP. A distinct delivery runner downloads it without extraction, validates the ZIP and checks its SHA-256, candidate tree, head, workflow and run evidence. Release delivery builds only the alternate rollback fixture. Main-target standalone regression keeps its own build. Tests cover absent, ambiguous and substituted input plus transfer scope. The public sample is retained for one day. The private cross-run archive and production authorization remain separate.
+
+## 2026-12-20 - Independent GitHub Actions runs
+
+Added Lambda ZIP handoff on internal release PRs. The second workflow waits for the matching Library checks producer, verifies the API and Feature record against Git, downloads the original ZIP by ID and exercises simulated Main without rebuilding. Tests cover wrong PRs, forks, failed or retried producers, timeout, duplicate runs, artifact substitution and expiry. Review both checks and their run IDs. The one-day public sample and private offline retention are separate.
+
+## 2026-12-20 - Promotion across three Git revisions
+
+The independent receiver now selects the previous Feature qualification on PR synchronization. It checks historical merge parents and input continuity, downloads the previous ZIP separately, and exercises Release and Main against real distinct Git revisions with synthetic approvals. The simulated tag and publisher are checked after delivery. Tests cover false ancestry, changed inputs, wrong parentage, reused IDs, attempts and digest drift. Protected branches and tags are unchanged.

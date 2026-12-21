@@ -1,0 +1,108 @@
+import copy
+import importlib.util
+from pathlib import Path
+import unittest
+import yaml
+from jsonschema import ValidationError
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("validator", ROOT / "tools/validate_pipeline.py")
+v = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(v)
+
+class ContractTests(unittest.TestCase):
+    def setUp(self):
+        self.raw = (ROOT / "examples/aws-lambda/pipeline.yaml").read_bytes()
+        self.data = yaml.safe_load(self.raw)
+
+    def check(self):
+        return v.validate(yaml.safe_dump(self.data).encode())
+
+    def test_lambda(self): self.check()
+    def test_ecs(self): v.validate((ROOT / "examples/aws-ecs/pipeline.yaml").read_bytes())
+    def test_ec2(self):
+        self.data["deployment"]["service"] = "ec2"
+        self.data["artifact"]["type"] = "oci"
+        del self.data["aws"]["prod"]["lambda"]
+        self.data["aws"]["prod"]["ec2"] = {"deployment-group": "example"}
+        self.check()
+    def test_hom_enabled(self):
+        self.data["aws"]["hom"] = {"enabled": True, **copy.deepcopy(self.data["aws"]["prod"])}
+        self.check()
+    def test_hom_disabled_with_account(self):
+        self.data["aws"]["hom"]["account"] = "111111111111"
+        with self.assertRaises(ValidationError): self.check()
+    def test_hom_enabled_missing_target(self):
+        self.data["aws"]["hom"] = {"enabled": True, "account": "111111111111", "region": "us-east-1"}
+        with self.assertRaises(ValidationError): self.check()
+    def test_missing_prod(self):
+        del self.data["aws"]["prod"]
+        with self.assertRaises(ValidationError): self.check()
+    def test_no_hom_default(self):
+        del self.data["aws"]["hom"]
+        with self.assertRaises(ValidationError): self.check()
+    def test_wrong_artifact(self):
+        self.data["artifact"]["type"] = "oci"
+        with self.assertRaises(ValidationError): self.check()
+    def test_wrong_service_target(self):
+        self.data["aws"]["prod"]["ecs"] = {"cluster":"example","service":"example","container":"app"}
+        with self.assertRaises(ValidationError): self.check()
+    def test_unknown_runtime(self):
+        self.data["runtime"]["language"] = "python"
+        with self.assertRaises(ValidationError): self.check()
+    def test_path_traversal(self):
+        self.data["infra"]["working-directory"] = "infra/../outside"
+        with self.assertRaises(ValidationError): self.check()
+    def test_dockerfile_override(self):
+        self.data["artifact"]["dockerfile"] = "other/Dockerfile"
+        with self.assertRaises(ValidationError): self.check()
+    def test_orchestration_override(self):
+        self.data["pipeline"] = {"skip_tests": True}
+        with self.assertRaises(ValidationError): self.check()
+    def test_account_is_string(self):
+        self.data["aws"]["prod"]["account"] = 222222222222
+        with self.assertRaises(ValidationError): self.check()
+    def test_duplicate_keys(self):
+        with self.assertRaises(ValueError): v.validate(self.raw + b"\nschema: v1\n")
+    def test_aliases(self):
+        with self.assertRaises(ValueError): v.validate(b"a: &a [1]\nb: *a\n")
+    def test_unknown_yaml_tag(self):
+        with self.assertRaises(yaml.YAMLError): v.validate(b"!unknown value")
+    def test_size(self):
+        with self.assertRaises(ValueError): v.validate(b" " * (v.MAX_BYTES + 1))
+
+
+    def test_scripts(self):
+        for phase in ("build", "test"):
+            del self.data[phase]["parameters"]
+            self.data[phase]["script"] = "echo ready\ngo version"
+            self.data[phase]["working-directory"] = "app/api"
+        self.check()
+
+    def test_restricted_options(self):
+        for phase, key, value in [
+            ("build", "flags", []), ("build", "parameters", ["-o"]),
+            ("build", "output", "wrong"), ("build", "env", {"PATH": "."}),
+            ("test", "env", {"GOARCH": "arm64"}), ("test", "report", "text"),
+            ("test", "parameters", ["-run=none"]), ("test", "parameters", ["-coverprofile=x"]),
+            ("test", "script", "true"), ("build", "script", "false"),
+            ("build", "working-directory", "app/../infra"),
+        ]:
+            with self.subTest(key=key, value=value):
+                self.data = yaml.safe_load(self.raw)
+                self.data[phase][key] = value
+                with self.assertRaises(ValidationError): self.check()
+
+    def test_roles(self):
+        roles = self.data["aws"]["prod"]["roles"]
+        roles["apply"] = roles["plan"]
+        with self.assertRaises(ValueError): self.check()
+        del roles["apply"]
+        with self.assertRaises(ValidationError): self.check()
+
+    def test_ambiguous_yaml(self):
+        with self.assertRaises(ValueError): v.validate(self.raw.replace(b"false", b"off"))
+        with self.assertRaises(yaml.YAMLError): v.validate(self.raw.replace(b"false", b"!!bool false"))
+
+
+if __name__ == "__main__": unittest.main()
