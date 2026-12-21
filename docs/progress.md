@@ -260,3 +260,9 @@ Added Lambda ZIP handoff on internal release PRs. The second workflow waits for 
 ## 2026-12-20 - Promotion across three Git revisions
 
 The independent receiver now selects the previous Feature qualification on PR synchronization. It checks historical merge parents and input continuity, downloads the previous ZIP separately, and exercises Release and Main against real distinct Git revisions with synthetic approvals. The simulated tag and publisher are checked after delivery. Tests cover false ancestry, changed inputs, wrong parentage, reused IDs, attempts and digest drift. Protected branches and tags are unchanged.
+
+## 2026-12-21 - F7 integration of the protected bases
+
+The 14 foundation and preview PRs were merged into release/0.1.0 with merge commits, adapters first and Core last, so every pinned adapter revision stays reachable. Release/0.1.0 is then promoted to main through one PR per repository. The rehearsal drafts #2 and #3 stay open and are not merge requests.
+
+The protected-lambda workflow ran on the integrating push and failed closed with "non-forward push or changed delivery inputs": the push introduced every delivery input, and selection also requires the open foundation draft, which no longer exists. This is the documented behaviour; the rehearsal stays inactive on the protected bases. No tag, GitHub release, Ruleset change, credential or AWS operation. The real AWS pilot (F8) is cancelled; validation stays offline.
