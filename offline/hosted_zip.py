@@ -23,6 +23,10 @@ def api(path):
 
 
 def producer(page, pr, receiver, *, source_head=None, workflow="check.yml"):
+    return observed_run(page, pr, receiver, source_head, workflow, "success")
+
+
+def observed_run(page, pr, receiver, source_head, workflow, conclusion):
     if page["total_count"] != len(page["workflow_runs"]):
         raise ValueError("incomplete run inventory")
     matches = [r for r in page["workflow_runs"] if r["path"] == f".github/workflows/{workflow}"]
@@ -36,7 +40,7 @@ def producer(page, pr, receiver, *, source_head=None, workflow="check.yml"):
     if run["status"] != "completed":
         return None
     origin, = run["pull_requests"]
-    if (run["conclusion"] != "success" or origin["number"] != pr["number"]
+    if (run["conclusion"] != conclusion or origin["number"] != pr["number"]
             or any(origin[k]["repo"]["id"] != REPO or origin[k]["sha"] != pr[k]["sha"]
                    or origin[k]["ref"] != pr[k]["ref"] for k in ("head", "base"))):
         raise ValueError("unqualified PR")

@@ -5,15 +5,27 @@ from pathlib import Path
 import re
 import subprocess
 
-from offline.hosted_zip import PROJECT, api, producer
+from offline.hosted_zip import PROJECT, api, observed_run, producer
 from offline.revision_promotion import INPUTS, git, qualified, simulate
 from offline.stacked_zip import FEATURE, STAGES, link, pull
 from tools.provenance import fingerprint
 
 
-def previous_origin(pr, before, receiver):
-    run = producer(api(f"runs?event=pull_request&head_sha={before}&per_page=100"),
-                   pr, receiver, source_head=before, workflow="receive-lambda.yml")
+def previous_origin(pr, before, receiver, *, recover_failed=False):
+    page = api(f"runs?event=pull_request&head_sha={before}&per_page=100")
+    workflow = "receive-lambda.yml"
+    if recover_failed and any(r["path"] == ".github/workflows/" + workflow and r["conclusion"] == "failure"
+                              for r in page["workflow_runs"]):
+        # One failed non-input commit cannot issue a receipt. Require the exact parent's success.
+        for name in ("check.yml", workflow):
+            if not observed_run(page, pr, receiver, before, name, "failure"):
+                raise ValueError("missing failure evidence")
+        parent, = git("show", "-s", "--format=%P", before).split()
+        if git("diff", "--name-only", parent, before, "--", *INPUTS):
+            raise ValueError("failed input qualification")
+        print("Recheck previous successful parent", parent, "after failed checks", before)
+        return previous_origin(pr, parent, receiver)
+    run = producer(page, pr, receiver, source_head=before, workflow=workflow)
     if not run:
         raise ValueError("missing previous successful handoff")
     log = subprocess.check_output(["gh", "run", "view", str(run["id"]), "-R", PROJECT, "--log"],
@@ -32,7 +44,7 @@ def choose(event, env):
     receiver = int(env["GITHUB_RUN_ID"])
     changed = git("log", "-1", "--format=%H", before + ".." + head, "--", *INPUTS)
     # Only a change of delivery inputs can start a fresh qualification.
-    origin = head if changed else previous_origin(pr, before, receiver)
+    origin = head if changed else previous_origin(pr, before, receiver, recover_failed=True)
     if not changed and (git("merge-base", origin, before) != origin
                         or git("log", "-1", "--format=%H", origin + ".." + head, "--", *INPUTS)):
         raise ValueError("stale origin")

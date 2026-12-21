@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## Recovery after a failed test update
+
+The first CI run found a test coupled to the final position of Resume Main. It now checks that step by name and verifies the new rehearsal separately. The failed head changed no delivery inputs. A subsequent green Feature run can recheck the successful direct parent when both failures are verified. This cannot qualify an artifact from the failed run or bypass input changes.
+
 ## Isolated base resumption
 
 The protected push receiver selects the original successful Feature qualification without waiting for a Feature update. It verifies the live heads, checks the original candidate parentage against the fork, then rechecks both stages. The PR runs a disposable Git rehearsal for each target with the transferred ZIP. Real protected refs remain untouched.

@@ -45,6 +45,27 @@ class ResumeTests(unittest.TestCase):
                 self.assertEqual(flow.previous_origin(*args), self.origin)
                 self.assertEqual(logs.call_args.kwargs["encoding"], "utf-8")
 
+    def test_only_exact_successful_parent_after_failed_non_input_commit(self):
+        from offline.hosted_zip import REPO
+        repo = dict(id=REPO)
+        pr = dict(self.pr, head=dict(self.pr["head"], repo=repo), base=dict(self.pr["base"], repo=repo))
+        def page(sha, result):
+            return dict(total_count=2, workflow_runs=[
+                dict(path=".github/workflows/" + name, head_sha=sha, repository=repo, head_repository=repo,
+                     event="pull_request", run_attempt=1, id=n, pull_requests=[pr], status="completed", conclusion=result)
+                for n, name in enumerate(("check.yml", "receive-lambda.yml"), 1)])
+        def check(parent="success", change="", attempt=1, check_result="failure"):
+            first = page(self.before, "failure")
+            first["workflow_runs"][0].update(run_attempt=attempt, conclusion=check_result)
+            line = f"time Selected Lambda origin {self.origin} {self.base}\n"
+            with (patch.object(flow, "api", side_effect=[first, page(self.base, parent)]),
+                  patch.object(flow, "git", side_effect=[self.base, change]),
+                  patch.object(flow.subprocess, "check_output", return_value=line)):
+                return flow.previous_origin(pr, self.before, 13, recover_failed=True)
+        self.assertEqual(check(), self.origin)
+        for args in (dict(parent="failure"), dict(change="tools"), dict(attempt=2), dict(check_result="success")):
+            self.assertRaises(ValueError, check, **args)
+
     def test_stale_release_receipt_stops_before_simulation(self):
         values = dict(producer=12, artifact=22, digest="f"*64)
         env = dict(self.env, GITHUB_RUN_ATTEMPT="1", GITHUB_SHA="e"*40, ORIGIN=self.head,
@@ -66,6 +87,10 @@ class ResumeTests(unittest.TestCase):
         job = yaml.load(raw, Loader=yaml.BaseLoader)["jobs"]["resume-stack"]
         self.assertEqual(job["permissions"], dict.fromkeys(["contents", "actions", "pull-requests"], "read"))
         self.assertEqual(job["needs"], "receive-lambda")
-        self.assertEqual(job["steps"][-1]["env"]["RELEASE_RECEIPT"], "${{ steps.release.outputs.receipt }}")
+        main, = [s for s in job["steps"] if s.get("name") == "Resume Main"]
+        self.assertEqual(main["env"]["RELEASE_RECEIPT"], "${{ steps.release.outputs.receipt }}")
+        drill = job["steps"][-1]
+        self.assertIn("test_base_resume.py", drill["run"])
+        self.assertEqual(drill["env"]["REHEARSAL_ZIP_DIR"], main["env"]["INCOMING"])
         self.assertNotIn("go build", raw)
         self.assertNotIn("upload-artifact", raw)
