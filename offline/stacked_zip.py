@@ -26,10 +26,15 @@ def pull(branch):
 
 def link(parent, child, *, advanced=False):
     base, head = parent["head"]["sha"], child["head"]["sha"]
-    if (child["base"]["ref"] != parent["head"]["ref"] or child["base"]["sha"] != base
+    observed = child["base"]["sha"]
+    if (child["base"]["ref"] != parent["head"]["ref"]
             or STAGES[parent["head"]["ref"]] != child["head"]["ref"]):
         raise ValueError("draft base changed")
+    if observed != base and (not advanced or git("merge-base", observed, base) != observed):
+        raise ValueError("draft base changed")
     anchor = git("merge-base", base, head)
+    if advanced and git("merge-base", anchor, observed) != anchor:
+        raise ValueError("reported base predates fork")
     span = f"{anchor}..{head}"
     if ((not advanced and anchor != base) or git("rev-list", "--merges", span)
             or int(git("rev-list", "--count", span)) < 2

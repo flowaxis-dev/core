@@ -54,6 +54,12 @@ class ResumeTests(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "receipt mismatch", flow.resume, self.pr, env)
             simulate.assert_not_called()
 
+    def test_live_head_drift_blocks_both_stages(self):
+        drafts = [self.pr, dict(self.pr, number=2), dict(self.pr, number=3)]
+        with (patch.object(flow, "pull", side_effect=drafts),
+              patch.object(flow.subprocess, "check_output", return_value='{"object":{"sha":"moved"}}')):
+            self.assertRaisesRegex(ValueError, "branch moved", flow.snapshot, self.pr)
+
     def test_read_only_job_has_no_build(self):
         raw = Path(".github/workflows/receive-lambda.yml").read_text()
         job = yaml.load(raw, Loader=yaml.BaseLoader)["jobs"]["resume-stack"]

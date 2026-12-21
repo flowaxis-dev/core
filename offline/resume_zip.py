@@ -53,12 +53,19 @@ def snapshot(current):
             or any(feature[k]["sha"] != current[k]["sha"] or feature[k]["ref"] != current[k]["ref"]
                    for k in ("head", "base"))):
         raise ValueError("Feature changed")
+    # GitHub can report an earlier base on an open draft after its parent advances.
+    for ref in (feature["base"], feature["head"], release["head"], main["head"]):
+        live = json.loads(subprocess.check_output(
+            ["gh", "api", f"repos/{PROJECT}/git/ref/heads/{ref['ref']}"], timeout=30))
+        if live["object"]["sha"] != ref["sha"]:
+            raise ValueError("branch moved during resumption")
     for parent, child in ((feature, release), (release, main)):
         anchor = link(parent, child, advanced=True)
         base = feature["base"]["sha"]
         if anchor == base or git("merge-base", anchor, base) != base:
             raise ValueError("unrelated draft")
-    return [(p["number"], p["base"]["sha"], p["head"]["sha"]) for p in (feature, release, main)]
+    return [(p["number"], base["sha"], p["head"]["sha"]) for p, base in
+            ((feature, feature["base"]), (release, feature["head"]), (main, release["head"]))]
 
 
 def resume(pr, env):

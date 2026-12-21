@@ -96,6 +96,10 @@ class StackTests(unittest.TestCase):
                 self.f["head"]["sha"] = self.r["base"]["sha"] = commit("app.go", "new Feature")
                 self.assertRaises(ValueError, stack.link, self.f, self.r)
                 self.assertEqual(stack.link(self.f, self.r, advanced=True), base)
+                self.r["base"]["sha"] = base
+                self.assertEqual(stack.link(self.f, self.r, advanced=True), base)
+                self.r["base"]["sha"] = self.r["head"]["sha"]
+                self.assertRaises(ValueError, stack.link, self.f, self.r, advanced=True)
 
     def test_no_build_upload_or_write(self):
         raw = Path(".github/workflows/rehearse-lambda.yml").read_text()

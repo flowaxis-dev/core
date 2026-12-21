@@ -19,3 +19,9 @@ func TestNullByte(t *testing.T) {
 		t.Fatal("null byte accepted")
 	}
 }
+
+func TestUnicodeName(t *testing.T) {
+	if got, err := greet("  João  "); err != nil || got != "Hello João" {
+		t.Fatal("valid Unicode name rejected")
+	}
+}
