@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## Automatic draft resumption
+
+On Feature synchronization, qualify changed inputs at the tested tip or reuse the exact verified origin on documentation-only advances. Recheck both draft histories against their fork points and require a fresh Release receipt before simulated Main. The Go Lambda sample rejects embedded null bytes. No real deployment or protected ref changes.
+
 ## Stacked Lambda drafts
 
 Added two read-only receivers for multi-commit draft PRs. The Release check validates Feature evidence and the original bytes. Main also verifies the Release receipt and runs the delivery model. Git history tests reject intermediate code drift even after a revert. No protected reference is moved.

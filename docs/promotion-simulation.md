@@ -2,6 +2,14 @@
 
 These workflow_call entrypoints run Core's synthetic scenarios on the pull request candidate. The jobs have contents read permission. They do not subscribe to branch pushes, create GitHub releases, write tags, request credentials or contact AWS. Run them only as library checks in this repository.
 
+## Automatic resumption after Feature advances
+
+On synchronization of the internal offline-foundation draft, the handoff checks the full first-parent range. Any delivery input change, even in the middle of the push, qualifies the tested tip using the exact successful producer and its downloaded ZIP. If inputs stayed unchanged, a unique successful receipt from the previous head must identify the original producer revision. Missing, expired or inconsistent evidence stops the run. No regression rebuild can replace a lost ZIP.
+
+The resume-stack job runs on a separate runner and downloads that original artifact by ID. It reads the three live drafts, checks their exact links and inspects every downstream commit since the respective fork point. Only rehearsal Markdown may diverge. It executes the current Feature candidate and never runs code from the old drafts. Release and Main are sequential simulations on this runner. The Release receipt binds all three PR numbers, heads, bases, producer, artifact, digest, executor, run and candidate. Main repeats validation and requires the same receipt before simulated PROD readback. Older checks on the two documentation PRs remain historical.
+
+This event handles a linear advance of Feature, which is the base of the Release draft. It neither updates Git refs nor integrates a protected branch. A protected base change alone does not trigger this path. The hosted retention clock still starts with the original producer.
+
 ## Stacked drafts
 
 The Core rehearsal uses three open internal drafts. Feature targets release/X.Y.Z from feature/offline-foundation. Release targets that Feature branch from feature/rehearse-release. Main targets the Release draft branch from feature/rehearse-main. These roles are simulated. The two downstream PRs carry rehearsal notes only. Neither is a request to merge.

@@ -43,3 +43,5 @@ F7 in review — validate the exact merge candidate and secret scan before enabl
 - Go Lambda offline custody in PR #1. Compare two distinct successful Core PR runs against one witnessed ZIP. Same-run hosted transfer is limited to the public Go example. Production retention remains unqualified.
 
 - Exercise the original Go ZIP across separate Feature, Release and Main drafts with multi-commit histories. Protected integration and production remain unqualified.
+
+- Automatic resumption on Feature advances with multi-commit qualification and no rebuild during promotion. Base-only events and protected integration remain outside this rehearsal.

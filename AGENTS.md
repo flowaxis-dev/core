@@ -96,3 +96,5 @@ Keep receive-lambda.yml independent of check.yml. Require both successful runs f
 Preserve the original artifact of the last first-parent delivery input change for synchronized release PRs. Check both candidate trees, ancestry, input identity and independent run IDs. Never substitute a new build for a missing prior artifact. Release and Main revisions are simulation roles only.
 
 Keep the stacked rehearsal read-only. Require two linear commits or more per downstream draft, limited to docs/rehearsal Markdown. Check the live PR links twice and require the exact upstream receipts. No pushes to protected targets or synthetic approvals outside the simulator.
+
+The foundation receiver resumes the draft simulations on Feature synchronization. Preserve exact first-attempt evidence, the previous origin on stable inputs, read-only jobs and draft history checks. Never execute an older draft tree. Inspect resume-stack separately from the historical downstream PR checks.
