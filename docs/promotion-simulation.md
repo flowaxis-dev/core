@@ -12,6 +12,8 @@ This event handles a linear advance of Feature, which is the base of the Release
 
 ## Stacked drafts
 
+This section describes the original draft checks at creation. Subsequent advances of the foundation branch use the automatic resumption path above.
+
 The Core rehearsal uses three open internal drafts. Feature targets release/X.Y.Z from feature/offline-foundation. Release targets that Feature branch from feature/rehearse-release. Main targets the Release draft branch from feature/rehearse-main. These roles are simulated. The two downstream PRs carry rehearsal notes only. Neither is a request to merge.
 
 Each receiver checks the current head, base, candidate parents and tree. It requires at least two linear commits per downstream PR and checks every commit for changes outside docs/rehearsal Markdown. The model compares the Lambda fixture tree including OpenTofu because the rehearsal notes differ. The existing single-PR simulation still compares entire trees.
@@ -20,7 +22,7 @@ Both receivers resolve the Feature origin from Git, require its original qualifi
 
 ## Promotion across revisions
 
-On an internal release PR synchronize event, the independent Lambda ZIP handoff workflow also exercises three Git revisions. The last first-parent commit that changed a delivery input is Feature, the updated head stands in for Release and the GitHub candidate for Main. This is a simulation. The actual protected branches stay unchanged. The origin must have its own successful Library checks run on this PR. An unqualified commit cannot supply a ZIP.
+For other internal release PRs, on a synchronize event, the independent Lambda ZIP handoff workflow also exercises three Git revisions. The last first-parent commit that changed a delivery input is Feature, the updated head stands in for Release and the GitHub candidate for Main. This is a simulation. The actual protected branches stay unchanged. The origin must have its own successful Library checks run on this PR. An unqualified commit cannot supply a ZIP.
 
 The receiver finds the origin in Git history and checks the historical candidate's two parents and tree. The origin must equal or precede the event's before SHA. A later documentation or test cycle keeps the same producer and artifact IDs, even if a newer build has the same digest. Changing an input, including reverting it, starts a new qualification. Promotion requires a later update with stable inputs. The previous head must be an ancestor of the new head. The Lambda example including infra, tools, contracts, integration, dependency lock and build workflow inputs must match. Main must have the expected parents and exactly the Release tree. Any divergence requires new qualification.
 

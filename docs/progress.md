@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## First resumed qualification
+
+[Feature checks](https://github.com/flowaxis-dev/core/actions/runs/50700363060) at c756bf8 qualified ZIP 17396530067. The [resumption](https://github.com/flowaxis-dev/core/actions/runs/50700363031) checked the live Feature branch against the earlier draft fork and verified the same receipt in both stages, including simulated PROD readback. The intermediate run for eda7ff7 was superseded. The next documentation-only change exercises reuse.
+
 ## Automatic draft resumption
 
 On Feature synchronization, qualify changed inputs at the tested tip or reuse the exact verified origin on documentation-only advances. Recheck both draft histories against their fork points and require a fresh Release receipt before simulated Main. The Go Lambda sample rejects embedded null bytes. No real deployment or protected ref changes.
