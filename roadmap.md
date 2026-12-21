@@ -44,4 +44,4 @@ F7 in review — validate the exact merge candidate and secret scan before enabl
 
 - Exercise the original Go ZIP across separate Feature, Release and Main drafts with multi-commit histories. Protected integration and production remain unqualified.
 
-- Automatic resumption on Feature advances with multi-commit qualification and no rebuild during promotion. A read-only protected push workflow serializes isolated and simultaneous advances on compatible histories. Both protected tips are checked again before each stage. Activation and a real protected push remain unverified until integration.
+- Automatic resumption on Feature advances with multi-commit qualification and no rebuild during promotion. A read-only protected push workflow serializes isolated and simultaneous advances on compatible histories. Both protected tips are checked again before each stage. A matching peer completion suppresses duplicate simulation before download. Activation and a real protected push remain unverified until integration.

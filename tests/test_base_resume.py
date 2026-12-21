@@ -57,6 +57,8 @@ class ProtectedTests(unittest.TestCase):
         self.assertNotIn("permissions", job)
         checkout, setup, select, download, release, main = job["steps"]
         self.assertEqual(checkout["with"], {"persist-credentials": "false", "fetch-depth": "0"})
+        for step in (download, release, main):
+            self.assertEqual(step["if"], "steps.selection.outputs.promote == 'true'")
         self.assertEqual(download["with"]["artifact-ids"], "${{ steps.selection.outputs.artifact }}")
         self.assertEqual(download["with"]["run-id"], "${{ steps.selection.outputs.producer }}")
         self.assertEqual(download["with"]["skip-decompress"], "true")
@@ -67,6 +69,40 @@ class ProtectedTests(unittest.TestCase):
             self.assertEqual(step["run"], "python -B -m offline.base_resume")
         for blocked in ("upload-artifact", "go build", "package_go", "workflow_dispatch", "id-token"):
             self.assertNotIn(blocked, raw)
+
+    def history(self, branch, sha):
+        run = dict(id=60, path=".github/workflows/protected-lambda.yml", head_branch=branch,
+                   event="push", head_sha=sha, repository={"id": flow.REPO}, head_repository={"id": flow.REPO},
+                   status="completed", conclusion="success", run_attempt=1)
+        return dict(total_count=1, workflow_runs=[run])
+
+    def test_only_verified_completions_suppress_promotion(self):
+        page = self.history("main", self.after)
+        run = page["workflow_runs"][0]
+        key = "a"*64
+        marker = "resume-protected\tResume Main\t2026-12-20T00:00:00Z Protected completion 60 " + key
+        with patch.object(flow, "api", return_value=page), patch.object(flow, "check_output") as log:
+            for invalid in ("", marker.replace("60 ", "61 "), marker.replace("Main", "Release"), marker+"\n"+marker):
+                log.return_value = invalid
+                self.assertRaises(ValueError, flow.completed, "main", self.after, key)
+            log.return_value = marker
+            self.assertFalse(flow.completed("main", self.after, "b"*64))
+            self.assertTrue(flow.completed("main", self.after, key))
+            log.return_value = marker.replace("Resume Main", "Verify both protected tips and original Feature receipt").replace(
+                "Protected completion", "Duplicate protected promotion")
+            self.assertFalse(flow.completed("main", self.after, "b"*64))
+            log.reset_mock()
+            for field, bad in (("head_sha", self.before), ("repository", {"id": 7}), ("run_attempt", 2),
+                               ("event", "pull_request"), ("status", "in_progress")):
+                with patch.dict(run, {field: bad}):
+                    self.assertRaises(ValueError, flow.completed, "main", self.after, key)
+            for field, bad in (("path", "other"), ("head_branch", "unrelated"), ("conclusion", "failure"),
+                               ("status", "queued")):
+                with patch.dict(run, {field: bad}):
+                    self.assertFalse(flow.completed("main", self.after, key))
+            page["total_count"] = 2
+            self.assertRaises(ValueError, flow.completed, "main", self.after, key)
+            log.assert_not_called()
 
     def test_isolated_release_and_main_with_fixed_feature(self):
         self.rehearse(False)
@@ -136,20 +172,40 @@ class ProtectedTests(unittest.TestCase):
                     event = dict(self.event, ref="refs/heads/"+branch, before=anchor, after=after)
                     env = dict(self.env, GITHUB_REF=event["ref"], GITHUB_SHA=after, INCOMING=incoming,
                                GITHUB_OUTPUT="result")
+                    decision = Path(f"selection-{len(receipts)}")
+                    with patch.object(flow, "api", return_value=dict(total_count=0, workflow_runs=[])):
+                        flow.run(event, dict(env, GITHUB_OUTPUT=decision))
+                    self.assertIn("promote=true", decision.read_text().splitlines())
                     _, selection = flow.select(event, env)
                     self.assertEqual(checked.call_args.kwargs["historical_base"], anchor)
                     self.assertEqual((selection["release"], selection["main"]), (refs[target], refs["main"]))
                     receipts.add(selection["receipt"])
                     flow.run(event, dict(env, STAGE="release", RECEIPT=selection["receipt"]))
                     receipt = Path("result").read_text().splitlines()[-1].split("=")[1]
-                    flow.run(event, dict(env, STAGE="main", RECEIPT=receipt))
+                    with patch.object(flow, "print", wraps=print, create=True) as output:
+                        flow.run(event, dict(env, STAGE="main", RECEIPT=receipt))
+                    output.assert_any_call("Protected completion", "60", selection["delivery"])
                     other = target if branch == "main" else "main"
+                    if simultaneous:
+                        git("checkout", "-q", "--detach", peer)
+                        second = dict(event, ref="refs/heads/"+other, after=peer)
+                        second_env = dict(env, GITHUB_SHA=peer, GITHUB_REF=second["ref"], GITHUB_RUN_ID="61",
+                                          GITHUB_OUTPUT="duplicate")
+                        marker = "resume-protected\tResume Main\tstamp Protected completion 60 " + selection["delivery"]
+                        with (patch.object(flow, "api", return_value=self.history(branch, after)) as history,
+                              patch.object(flow, "check_output", return_value=marker), patch.object(flow, "simulate") as promote):
+                            flow.run(second, second_env)
+                            history.assert_called_once_with(f"runs?event=push&head_sha={after}&per_page=100")
+                            promote.assert_not_called()
+                            self.assertFalse(Path("duplicate").exists())
+                        git("checkout", "-q", "--detach", after)
                     refs[other] = child(peer, "newer peer")
                     self.assertRaisesRegex(ValueError, "snapshot changed", flow.run, event,
                                            dict(env, STAGE="main", RECEIPT=receipt))
                     # The next selection must start at Release with a new receipt.
                     _, fresh = flow.select(event, env)
                     self.assertNotEqual(receipt, fresh["receipt"])
+                    self.assertNotEqual(selection["delivery"], fresh["delivery"])
                     refs[other] = anchor
                     refs[branch] = anchor
                     self.assertRaisesRegex(ValueError, "superseded", flow.select, event, env)

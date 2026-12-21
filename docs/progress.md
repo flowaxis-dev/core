@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## Duplicate protected pushes
+
+The second event checks the peer's successful run for the same delivery before downloading the ZIP. The PR exercises both orders with temporary Git branches and simulated peer logs, including a stale pair, failed run, incomplete history and conflicting markers. The protected trigger and live history lookup remain unverified on protected refs.
+
 ## Concurrent protected pushes
 
 The protected runs share one queue. Each reads both live tips, checks their paths from the historical fork and simulates Release and Main at their respective revisions. The receiver tests both event orders with a fixed Feature, stale receipts, movement during selection and reverted peer changes. Protected activation remains pending integration.
