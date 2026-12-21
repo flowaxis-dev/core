@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## Go ZIP reuse (item 02)
+
+The receiver now checks the original build log alongside the preview and Actions inventory. A replacement ID is rejected even for identical bytes. The checkout must contain both Go module files with the qualified contents. Regression cases in tests/test_hosted_zip.py cover drift, expiry, missing or duplicate receipts and mismatched jobs. See [the evidence boundary](promotion-simulation.md#go-zip-reuse).
+
 ## Same-event recovery (item 01)
 
 The receiver interrupts Main after simulated readback and before its completion log. The confirm-delivery job reconstructs the same push and checks the target snapshot without downloading or rebuilding the ZIP. Tests cover missing, incomplete and mismatched state and a second Main attempt. This drill depends on a surviving job output.

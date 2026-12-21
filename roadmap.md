@@ -1,5 +1,7 @@
 # Roadmap
 
+Item 02 · Reuse the original Go ZIP only when the upload receipt, Feature evidence, current dependency files and unexpired artifact agree.
+
 Item 01 · Same-event recovery implemented in the offline receiver. Acceptance requires one Main effect and confirmation on a separate runner without artifact access.
 
 | Priority | Item | Status | Acceptance |

@@ -1,5 +1,13 @@
 # F6 · Release and Main simulation
 
+## Go ZIP reuse
+
+The public Lambda example uses Go 1.27.5 and github.com/aws/aws-lambda-go v1.55.1. The pinned runtime-go helper verifies modules, disables workspace and toolchain selection and checks the module files for changes. Its initial download can use the Go proxy. Reuse needs no module download. This review covers the checked-in example only. It does not qualify arbitrary modules, replacement directives or custom scripts.
+
+Before download, offline.hosted_zip requires unique successful build and preview jobs for the original run, attempt and head. The upload action log must identify the exact ZIP name, artifact ID and SHA-256 listed by Actions. Preview evidence binds the digest, candidate revision, workflow, tree, configuration, lock fingerprint and matrix. The receiver compares the checkout locks, including app/go.mod and app/go.sum, against Git blobs at the selected source. The earlier of artifact expiry and the seven-day producer window limits reuse. The promotion code checks the ZIP bytes again.
+
+Missing logs, a changed receipt format or any mismatch stop selection. GitHub logs and metadata share a trust boundary. This is an offline consistency check, not an independently signed attestation. Never substitute the regression build.
+
 ## Same-event recovery
 
 For item 01, resume-stack reserves the event before simulated Main, records the observed Lambda state separately from the runner claim and interrupts the completion log. A fresh confirm-delivery runner receives only the mock snapshot and origin identifiers. It reconstructs the push and compares repository/ref/before/after identity, delivery, function, active version, version count, ZIP digest, Main revision and tag before any download. A match ends selection without a promotion output. In recovery mode missing or inconsistent evidence stops execution.

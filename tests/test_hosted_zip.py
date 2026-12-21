@@ -1,11 +1,13 @@
 from copy import deepcopy
+import json
 from pathlib import Path
 import unittest
 from unittest.mock import patch
 
 import yaml
 
-from offline.hosted_zip import PROJECT, REPO, artifact, producer, select
+from offline.hosted_zip import (BUILD, PREVIEW, PROJECT, REPO, artifact, dependency_locks, evidence, job_log,
+                                producer, select, verify_upload)
 
 
 class HostedZipTests(unittest.TestCase):
@@ -40,6 +42,7 @@ class HostedZipTests(unittest.TestCase):
     def test_reject_wrong_artifact(self):
         self.assertEqual(artifact(dict(total_count=1, artifacts=[self.item]), self.run, 100), self.item)
         for fields in (dict(name="lambda-71-2.zip"), dict(expired=True), dict(id=-1),
+                       dict(expires_at="1970-01-01T00:03:20"),
                        dict(size_in_bytes=0), dict(size_in_bytes=51*1024**2),
                        dict(workflow_run=dict(self.item["workflow_run"], id=9))):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
@@ -47,6 +50,51 @@ class HostedZipTests(unittest.TestCase):
         self.assertRaises(ValueError, artifact, dict(total_count=1, artifacts=[self.item]), self.run, 200)
         for items in ([], [self.item]*2):
             self.assertRaises(ValueError, artifact, dict(total_count=len(items), artifacts=items), self.run, 100)
+
+    def test_upload_receipt_binds_original_id_even_for_identical_bytes(self):
+        digest = "b"*64
+        prefix = BUILD + "\tUpload\t2026-12-21T00:22:51Z "
+        log = (prefix + "SHA256 digest of uploaded artifact is " + digest + "\n"
+               + prefix + "Artifact lambda-71-1.zip successfully finalized. Artifact ID 31")
+        verify_upload(log, self.item, digest)
+        self.assertRaises(ValueError, verify_upload, log, dict(self.item, id=32), digest)
+        self.assertRaises(ValueError, verify_upload, log, self.item, "a"*64)
+        for bad in ("", log + "\n" + log, log.replace(BUILD, "other"), log.replace("71-1", "72-1"),
+                    *log.splitlines()):
+            self.assertRaises(ValueError, verify_upload, bad, self.item, digest)
+
+    def test_reuse_blocks_missing_receipt_even_with_matching_api_digest(self):
+        digest = "d"*64
+        inventory = dict(total_count=1, artifacts=[dict(self.item, digest="sha256:" + digest)])
+        preview = PREVIEW + "\tpreview\tFLOWAXIS_EVIDENCE " + json.dumps(dict(sha256=digest))
+        with (patch("offline.hosted_zip.api", side_effect=[{}, inventory]),
+              patch("offline.hosted_zip.job_log", side_effect=[preview, ""]),
+              patch("offline.hosted_zip.time.time", return_value=100),
+              patch("offline.hosted_zip.Candidate.verify") as verify):
+            self.assertRaisesRegex(ValueError, "upload receipt", evidence, self.run, self.pr, "c"*40)
+            verify.assert_called_once()
+
+    def test_producer_job_must_match_before_reading_logs(self):
+        job = dict(name=BUILD, id=99, run_id=71, run_attempt=1, head_sha="a"*40,
+                   status="completed", conclusion="success")
+        with patch("offline.hosted_zip.subprocess.check_output") as read:
+            for fields in (dict(run_id=72), dict(run_attempt=2), dict(head_sha="b"*40),
+                           dict(conclusion="failure"), dict(name="other")):
+                self.assertRaises(ValueError, job_log, dict(total_count=1, jobs=[dict(job, **fields)]),
+                                  self.run, BUILD)
+            for jobs in ([], [job], [job, job]):
+                self.assertRaises(ValueError, job_log, dict(total_count=2, jobs=jobs), self.run, BUILD)
+            read.assert_not_called()
+
+    def test_go_locks_required_and_unchanged(self):
+        original = {"app/go.mod": "a"*64, "app/go.sum": "b"*64}
+        self.assertEqual(len(dependency_locks(original, original.__getitem__)), 64)
+        for name in original:
+            changed = dict(original)
+            changed[name] = "c"*64
+            self.assertRaises(ValueError, dependency_locks, changed, original.__getitem__)
+            del changed[name]
+            self.assertRaises(ValueError, dependency_locks, changed, original.__getitem__)
 
     def test_no_network_on_fork_or_retry(self):
         env = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_REPOSITORY=PROJECT, GITHUB_RUN_ATTEMPT="2")
