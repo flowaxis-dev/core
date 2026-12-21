@@ -1,0 +1,169 @@
+name: Lambda ZIP handoff
+on:
+  pull_request:
+    branches: ['release/**']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lambda-zip-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  receive-lambda:
+    if: github.repository_id == '1500091493' && github.event.pull_request.head.repo.id == 1500091493
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    outputs:
+      origin: ${{ steps.selection.outputs.origin }}
+      producer: ${{ steps.selection.outputs.producer }}
+      artifact: ${{ steps.selection.outputs.artifact }}
+      digest: ${{ steps.selection.outputs.digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/simulation
+      - name: Wait for this candidate's Library checks
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -B -m offline.hosted_zip
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.producer }}
+          artifact-ids: ${{ steps.source.outputs.artifact }}
+          path: ${{ runner.temp }}/incoming
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Verify original bytes and simulate Main without rebuilding
+        env:
+          EXPECTED: ${{ steps.source.outputs.digest }}
+          SOURCE_RUN: ${{ steps.source.outputs.producer }}
+          ARTIFACT_ID: ${{ steps.source.outputs.artifact }}
+          PYTHONPATH: adapters/cloud-aws:adapters/iac-opentofu
+        run: |
+          shopt -s nullglob dotglob
+          files=("$RUNNER_TEMP"/incoming/*)
+          test "${#files[@]}" -eq 1
+          export PACKAGE_1="${files[0]}"
+          test -f "$PACKAGE_1" && test ! -L "$PACKAGE_1" || exit 1
+          test "$(python -B tools/validate_zip.py "$PACKAGE_1" --arch arm64)" = "$EXPECTED"
+          python -B -m unittest integration.test_delivery.DeliveryTests.test_go_original_without_rebuild -v
+          echo "Verified Lambda ZIP $SOURCE_RUN $GITHUB_RUN_ID $ARTIFACT_ID $EXPECTED"
+
+      - name: Verify the prior Feature qualification
+        if: github.event.action == 'synchronize' && github.head_ref != 'feature/offline-foundation'
+        id: prior
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_RUN: ${{ steps.source.outputs.producer }}
+          CURRENT_ARTIFACT: ${{ steps.source.outputs.artifact }}
+          CURRENT_DIGEST: ${{ steps.source.outputs.digest }}
+        run: python -B -m offline.revision_promotion
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: steps.prior.outcome == 'success'
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.prior.outputs.producer }}
+          artifact-ids: ${{ steps.prior.outputs.artifact }}
+          path: ${{ runner.temp }}/original
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Promote prior ZIP across Feature Release and Main revisions
+        if: steps.prior.outcome == 'success'
+        env:
+          EXPECTED: ${{ steps.prior.outputs.digest }}
+          EXECUTOR: ${{ steps.prior.outputs.executor }}
+          FEATURE_RUN: ${{ steps.prior.outputs.producer }}
+          FEATURE_ARTIFACT: ${{ steps.prior.outputs.artifact }}
+          PYTHONPATH: adapters/cloud-aws:adapters/iac-opentofu
+        run: |
+          shopt -s nullglob dotglob
+          files=("$RUNNER_TEMP"/original/*)
+          test "${#files[@]}" -eq 1
+          ORIGINAL_ZIP="${files[0]}" python -B -m offline.revision_promotion
+          echo "Promoted original ZIP $FEATURE_RUN $FEATURE_ARTIFACT $EXPECTED"
+
+      - name: Select the qualified Feature ZIP
+        if: github.event.action == 'synchronize' && github.head_ref == 'feature/offline-foundation'
+        id: selection
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_RUN: ${{ steps.source.outputs.producer }}
+          CURRENT_ARTIFACT: ${{ steps.source.outputs.artifact }}
+          CURRENT_DIGEST: ${{ steps.source.outputs.digest }}
+        run: python -B -m offline.resume_zip
+
+  resume-stack:
+    outputs:
+      target: ${{ steps.drill.outputs.target }}
+    needs: receive-lambda
+    if: github.event.action == 'synchronize' && github.head_ref == 'feature/offline-foundation'
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      PRODUCER: ${{ needs.receive-lambda.outputs.producer }}
+      ARTIFACT: ${{ needs.receive-lambda.outputs.artifact }}
+      DIGEST: ${{ needs.receive-lambda.outputs.digest }}
+      ORIGIN: ${{ needs.receive-lambda.outputs.origin }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/simulation
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.receive-lambda.outputs.producer }}
+          artifact-ids: ${{ needs.receive-lambda.outputs.artifact }}
+          path: ${{ runner.temp }}/incoming
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Resume Release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGE: release
+          INCOMING: ${{ runner.temp }}/incoming
+          PYTHONPATH: adapters/cloud-aws:adapters/iac-opentofu
+        run: python -B -m offline.resume_zip
+      - name: Resume Main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGE: main
+          RELEASE_RECEIPT: ${{ steps.release.outputs.receipt }}
+          INCOMING: ${{ runner.temp }}/incoming
+          PYTHONPATH: adapters/cloud-aws:adapters/iac-opentofu
+        run: python -B -m offline.resume_zip
+      - name: Prevent duplicate promotions without peer logs or a completion marker
+        id: drill
+        env:
+          REHEARSAL_ZIP_DIR: ${{ runner.temp }}/incoming
+          PYTHONPATH: adapters/cloud-aws:adapters/iac-opentofu
+        run: python -B -m unittest discover -s tests -p test_base_resume.py -v
+
+  confirm-delivery:
+    needs: [receive-lambda, resume-stack]
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/simulation
+      - name: Confirm the same event from simulated Lambda state without replay
+        env:
+          RESTORED_TARGET: ${{ needs.resume-stack.outputs.target }}
+          PRODUCER: ${{ needs.receive-lambda.outputs.producer }}
+          ARTIFACT: ${{ needs.receive-lambda.outputs.artifact }}
+          DIGEST: ${{ needs.receive-lambda.outputs.digest }}
+        run: python -B -m unittest discover -s tests -p test_base_resume.py -k test_confirm_same_event -v

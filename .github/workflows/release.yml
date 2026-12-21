@@ -1,0 +1,18 @@
+name: Release simulation
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  simulate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/simulation
+      - name: Check optional HOM and simulated promotion requests
+        env:
+          PYTHONPATH: adapters/cloud-aws:adapters/iac-opentofu:adapters/runtime-go/tools:adapters/runtime-python/tools
+        run: python -m unittest integration.test_promotion.ReleaseTests integration.test_promotion.PythonReleaseTests -v

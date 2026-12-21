@@ -1,0 +1,32 @@
+schema: v1
+project:
+  name: example-api
+runtime:
+  language: python
+  version: "3.12"
+build:
+  working-directory: app
+test:
+  coverage: false
+artifact:
+  type: zip
+infra:
+  engine: terraform
+  version: "1.13.5"
+  working-directory: infra
+deployment:
+  provider: aws
+  service: lambda
+aws:
+  hom:
+    enabled: false
+  prod:
+    account: "222222222222"
+    region: us-east-1
+    roles:
+      publish: flowaxis-example-publish
+      plan: flowaxis-example-plan
+      apply: flowaxis-example-apply
+      deploy: flowaxis-example-deploy
+    lambda:
+      function-name: example-api-prod
