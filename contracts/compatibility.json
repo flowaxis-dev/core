@@ -13,7 +13,7 @@
     "iac-opentofu": "76c9d42fbc88ec7a2ba7194dd01876c3a5ec3512",
     "cloud-aws": "04e3164efc2d6c25064c7c9222dc28c818e27a22",
     "runtime-python": "ff36e850e7400fd2dd27cd7d9df5cba92caa04ba",
-    "iac-terraform": "a3e6d814351aab04bdd9f6bfcab3664096e3be1e"
+    "iac-terraform": "v1"
   },
   "entrypoints": {
     "feature": "read-only",

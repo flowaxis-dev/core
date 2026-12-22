@@ -30,7 +30,7 @@ Use aws-lambda for the Go ZIP and aws-ecs for an OCI tar. Supply the file SHA-25
 
 ## Separate hosted runners
 
-The Library checks caller pins custody.yml by commit. Inside that workflow the checkout for build, issuer and receiver is b9b72e6d86b9d1e7acfaf684223102d1a444657e. The reviewed Python adapter packages only the public handler. The signed source and executor are that fixed Core revision, never the candidate. Compare the two pins against the reviewed files before accepting a caller change. Rotate the code pin first, then the workflow pin.
+The Library checks caller pins custody.yml to the immutable major tag v1. Inside that workflow the checkout for build, issuer and receiver is b9b72e6d86b9d1e7acfaf684223102d1a444657e. The reviewed Python adapter packages only the public handler. The signed source and executor are that fixed Core revision, never the candidate. Compare the two pins against the reviewed files before accepting a caller change. Rotate the code pin first, then the workflow pin.
 
 The issuer accepts only the reviewed ZIP digest, the Core repository ID on both PR sides, the expected caller path, PR merge ref, target branch and hosted runner context. It executes no fixture tests or PR checkout. It generates a disposable key in a private temporary directory and exports only public material. The relay has no checkout or repository permissions. The receiver takes the full envelope digest, receipt and verification key directly from the issuer job, independently of the relayed bytes. It creates the content-addressed file exclusively, verifies the signature and current run and attempt, and checks the original package digest without rebuilding.
 

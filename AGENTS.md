@@ -17,7 +17,7 @@ Read roadmap.md and docs/progress.md before changes and update both with scope, 
 When updating Feature, read docs/feature.md. Pin the adapter and Core tool revisions and verify both ZIP and OCI PR candidates. Keep promotion read-only.
 Keep F5 in a separate contents-read PR job. Use synthetic claims and temporary state. Re-run adapter and integration tests whenever pins change.
 Keep Release and Main simulations read-only. Test both HOM modes and fail closed on stale evidence, denied approvals, uncertain readback and tag collisions.
-Preserve the flowaxis-merge result check and the read-only review workflow. Pin shared cross-repository workflows by commit.
+Preserve the flowaxis-merge result check and the read-only review workflow. Pin shared flowaxis-dev workflows and actions to immutable major tags (`@vN`, protected by the immutable-version-tags ruleset); a change ships as a new major. Pin third-party actions by full commit SHA.
 
 Preserve the Python ZIP and reviewed Terraform fixture alongside the two Go scenarios. Verify independent push and PR evidence against bytes and test durable replay rejection. Never authorize a deployment from the comparison.
 

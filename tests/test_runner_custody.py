@@ -74,7 +74,7 @@ class RunnerTests(unittest.TestCase):
         caller = yaml.safe_load((workflows / "check.yml").read_bytes())["jobs"]
         self.assertIn("custody", caller["flowaxis-merge"]["needs"])
         self.assertEqual(caller["custody"]["uses"],
-                         "flowaxis-dev/core/.github/workflows/custody.yml@2f96a0b587cfba25a61ac88cebd9f96303a3451f")
+                         "flowaxis-dev/core/.github/workflows/custody.yml@v1")
         workflow = yaml.safe_load((workflows / "custody.yml").read_bytes())
         jobs = workflow["jobs"]
         self.assertEqual(workflow["permissions"], {"contents": "read"})
