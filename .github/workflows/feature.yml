@@ -281,7 +281,7 @@ jobs:
         with:
           terraform_version: '1.13.5'
           terraform_wrapper: false
-      - uses: flowaxis-dev/iac-terraform@a3e6d814351aab04bdd9f6bfcab3664096e3be1e
+      - uses: flowaxis-dev/iac-terraform@v1
         if: needs.source.outputs.engine == 'terraform'
         with:
           directory: ${{ env.ROOT }}/infra
