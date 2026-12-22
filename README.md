@@ -24,7 +24,7 @@ Check an offline Go package with `python tools/validate_zip.py sample.zip --arch
 
 ## Feature preview
 
-See [Feature integration](docs/feature.md) for the three tested fixtures, pinned tool revisions, result gates and read-only promotion preview. Start with the Lambda example. No major tag or authenticated deployment is available.
+See [Feature integration](docs/feature.md) for the three tested fixtures, pinned tool revisions, result gates and read-only promotion preview. Start with the Lambda example. Internal references use the immutable major tag `v1` (the v1.0.0 commit). No authenticated deployment is available.
 
 ## Delivery simulation
 
@@ -36,7 +36,7 @@ The [F5 integration test](docs/delivery-simulation.md) exercises synthetic OIDC,
 
 ## Governance
 
-See [v1 compatibility, merge review and provenance](docs/governance.md) and [pilot prerequisites](docs/pilot-readiness.md). The candidate has no stable major reference.
+See [v1 compatibility, merge review and provenance](docs/governance.md) and [pilot prerequisites](docs/pilot-readiness.md). The immutable major reference is `v1`; later changes ship as a new major.
 
 The [independent Lambda ZIP receiver](docs/custody.md#independent-actions-receiver) runs on the same internal release PR in a separate workflow. Review both Library checks and Lambda ZIP handoff for the same candidate.
 
