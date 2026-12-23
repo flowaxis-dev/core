@@ -59,16 +59,26 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: library
           persist-credentials: false
+      # The key covers pipeline.yaml and everything that judges it. Source-tree checks always run.
+      - id: validated
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/flowaxis-contract.json
+          key: contract-v1-${{ hashFiles(format('{0}/pipeline.yaml', env.ROOT), 'library/tools/feature.py', 'library/tools/validate_pipeline.py', 'library/contracts/**', 'library/ci-linux-py312.lock') }}
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        if: steps.validated.outputs.cache-hit != 'true'
         with:
           python-version: '3.12'
-      - run: |
+      - if: steps.validated.outputs.cache-hit != 'true'
+        run: |
           python -m pip install --only-binary=:all: --require-hashes -r library/ci-linux-py312.lock
       - id: contract
+        env:
+          CONTRACT_CACHE: ${{ runner.temp }}/flowaxis-contract.json
         run: |
           echo "tree=$(git -C src rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
           cd library
-          python -m tools.feature "../$ROOT"
+          python3 -m tools.feature "../$ROOT"
   build:
     needs: source
     runs-on: ubuntu-24.04
@@ -93,6 +103,12 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: >-
+          needs.source.outputs.language == 'go' && hashFiles(format('{0}/{1}/go.sum', env.ROOT, fromJSON(needs.source.outputs.build)['working-directory'])) != ''
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-${{ runner.os }}-1.27.5-${{ hashFiles(format('{0}/{1}/go.mod', env.ROOT, fromJSON(needs.source.outputs.build)['working-directory']), format('{0}/{1}/go.sum', env.ROOT, fromJSON(needs.source.outputs.build)['working-directory'])) }}
       - name: Run native tests or cross-build
         if: needs.source.outputs.language == 'go'
         env:
@@ -169,6 +185,18 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
+      # PR tests run here: module cache is read-only for this job, compile cache never reaches build.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: >-
+          needs.source.outputs.language == 'go' && hashFiles(format('{0}/{1}/go.sum', env.ROOT, fromJSON(needs.source.outputs.test)['working-directory'])) != ''
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-${{ runner.os }}-1.27.5-${{ hashFiles(format('{0}/{1}/go.mod', env.ROOT, fromJSON(needs.source.outputs.test)['working-directory']), format('{0}/{1}/go.sum', env.ROOT, fromJSON(needs.source.outputs.test)['working-directory'])) }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: needs.source.outputs.language == 'go'
+        with:
+          path: ~/.cache/go-build
+          key: go-test-${{ runner.os }}-1.27.5-${{ hashFiles(format('{0}/**/go.mod', env.ROOT), format('{0}/**/go.sum', env.ROOT)) }}
       - name: Run native tests or cross-build
         if: needs.source.outputs.language == 'go'
         env:

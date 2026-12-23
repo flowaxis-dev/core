@@ -49,6 +49,23 @@ class WorkflowTests(unittest.TestCase):
                     else:
                         self.assertEqual(options["ref"], "${{ github.sha }}")
 
+    def test_feature_caches(self):
+        root = Path(__file__).resolve().parents[1] / ".github/workflows"
+        jobs = yaml.safe_load((root / "feature.yml").read_text())["jobs"]
+        caches = {name: [s for s in job["steps"] if s.get("uses", "").startswith("actions/cache")]
+                  for name, job in jobs.items()}
+        self.assertEqual({k for k, v in caches.items() if v}, {"source", "build", "test"})
+        contract, = caches["source"]
+        for part in ("pipeline.yaml", "tools/feature.py", "tools/validate_pipeline.py", "contracts/**", "py312.lock"):
+            self.assertIn(part, contract["with"]["key"])
+        self.assertNotIn("restore-keys", contract["with"])
+        # The job that produces the artifact never restores compiled objects.
+        self.assertEqual([s["with"]["path"] for s in caches["build"]], ["~/go/pkg/mod"])
+        modules, compiled = caches["test"]
+        self.assertTrue(modules["uses"].startswith("actions/cache/restore@"))
+        self.assertEqual(compiled["with"]["path"], "~/.cache/go-build")
+        self.assertNotEqual(compiled["with"]["key"], caches["build"][0]["with"]["key"])
+
     def test_simulations_are_read_only(self):
         root = Path(__file__).resolve().parents[1] / ".github"
         checks = yaml.safe_load((root / "workflows/check.yml").read_text())["jobs"]

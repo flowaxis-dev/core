@@ -7,11 +7,29 @@ import sys
 
 from tools.gate import DEVELOPMENT
 from tools.provenance import MATRIX
-from tools.validate_pipeline import MAX_BYTES, validate
 
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def validated(config, cache=None):
+    """Parse pipeline.yaml, reusing a result the workflow restored for these exact bytes."""
+    raw = config.read_bytes()
+    seen = hashlib.sha256(raw).hexdigest()
+    if cache is not None and cache.is_file() and not cache.is_symlink():
+        try:
+            entry = json.loads(cache.read_bytes())
+            if entry["config"] == seen:
+                return entry["data"]
+        except (ValueError, KeyError, TypeError):
+            pass
+    # Imported here so a cache hit needs no third-party packages.
+    from tools.validate_pipeline import validate
+    data = validate(raw)
+    if cache is not None:
+        cache.write_text(json.dumps({"config": seen, "data": data}), encoding="utf-8")
+    return data
 
 
 def supported_profile(config):
@@ -21,13 +39,13 @@ def supported_profile(config):
             and config["infra"]["version"] == MATRIX["tools"][engine])
 
 
-def prepare(root, branch):
+def prepare(root, branch, cache=None):
     if not DEVELOPMENT.fullmatch(branch):
         raise ValueError("unexpected source branch")
     config = root / "pipeline.yaml"
-    if config.is_symlink() or not config.is_file() or config.stat().st_size > MAX_BYTES:
+    if config.is_symlink() or not config.is_file() or config.stat().st_size > 65536:
         raise ValueError("invalid pipeline file")
-    data = validate(config.read_bytes())
+    data = validated(config, cache)
     language = data["runtime"]["language"]
     if not supported_profile(data):
         raise ValueError("unsupported adapter version")
@@ -58,7 +76,11 @@ def prepare(root, branch):
 
 if __name__ == "__main__":
     try:
-        result = prepare(Path(sys.argv[1]), os.environ["SOURCE_BRANCH"])
+        cache = os.environ.get("CONTRACT_CACHE")
+        result = prepare(Path(sys.argv[1]), os.environ["SOURCE_BRANCH"], Path(cache) if cache else None)
+        # A restored entry is data from storage: it must not add output lines.
+        if any(c in value for value in result.values() if isinstance(value, str) for c in "\r\n"):
+            raise ValueError("multiline output")
     except Exception:
         sys.exit("invalid Feature source or unsupported configuration")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
