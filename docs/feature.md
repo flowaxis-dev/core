@@ -24,7 +24,7 @@ A pull request reads caches from its own ref and its base branch, so the first r
 
 ## Maintaining the pins
 
-Update the helper commit and adapter SHAs in feature.yml together with the compatibility matrix. The Core checkout uses the immutable SHA of the executing reusable workflow. External adapters must match contracts/compatibility.json. Qualify the new pins on all three PR fixtures before release. Re-run the full workflow after a pin or input change. A runner-local build and the read-only preview do not establish trusted provenance for Release.
+Update the helper commit and adapter SHAs in feature.yml together with the compatibility matrix. The Core checkout uses the immutable SHA of the executing reusable workflow. A caller may pin a commit or a tag. For an annotated tag that SHA is the tag object, which must resolve to the checked-out commit, and the evidence record keeps it unchanged. The v1.0.1 tag predates this check and fails in preview. External adapters must match contracts/compatibility.json. Qualify the new pins on all three PR fixtures before release. Re-run the full workflow after a pin or input change. A runner-local build and the read-only preview do not establish trusted provenance for Release.
 
 ## Python and Terraform candidate
 
