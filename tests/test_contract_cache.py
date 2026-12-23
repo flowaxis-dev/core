@@ -20,6 +20,10 @@ class ContractCacheTests(unittest.TestCase):
     def run_contract(self):
         return prepare(self.root, "feature/cache", self.cache)
 
+    def test_size_limit_matches_validator(self):
+        from tools.validate_pipeline import MAX_BYTES
+        self.assertIn("st_size > %d" % MAX_BYTES, (EXAMPLE.parents[1] / "tools/feature.py").read_text())
+
     def test_hit_matches_cold_run(self):
         cold = self.run_contract()
         self.assertTrue(self.cache.is_file())

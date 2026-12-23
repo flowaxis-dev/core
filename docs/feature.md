@@ -14,7 +14,7 @@ A successful run records revision, tree, repository, run, attempt, architecture,
 
 ## Caches
 
-Feature restores three GitHub Actions caches. None of them replaces a check.
+Feature restores three GitHub Actions caches. A hit on the first one skips schema validation and trusts the stored result. Anything that can write to the cache scope of that branch or pull request can alter it.
 
 - The validated form of pipeline.yaml, keyed on the file, the validator, the contracts and the Python lock. A hit skips the Python setup and the schema validation. Paths, branch, input digests and tree are still read from the checkout on every run.
 - Go modules, keyed on go.mod and go.sum, only when go.sum exists. The build job saves them and the test job restores them. `go mod verify` still runs.

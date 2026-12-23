@@ -2,7 +2,7 @@
 
 ## Feature caches
 
-Feature now caches the validated pipeline.yaml, the Go modules and the compile cache of the test job. Source-tree checks still run on a hit, and the build job restores no compiled objects. See [the cache boundary](feature.md#caches). Baseline before the change, run 51037324220: source 7 to 11 s, Lambda test 33 s, Lambda build 31 s. Consumers pinned to @v1.0.0 do not receive this until a new tag.
+Feature now caches the validated pipeline.yaml, the Go modules and the compile cache of the test job. Source-tree checks still run on a hit, and the build job restores no compiled objects. See [the cache boundary](feature.md#caches). Baseline before the change, run 51037324220: source 7 to 11 s, Lambda test 33 s, Lambda build 31 s. The first run of the change, 51237902146, had no contract or Go entry and passed: Lambda test 35 s, Lambda build 33 s, source 8 to 12 s. Consumers pinned to @v1.0.0 do not receive this until a new tag.
 
 ## v1 compatibility review (item 03)
 
