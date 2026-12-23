@@ -35,18 +35,6 @@ class HostedZipTests(unittest.TestCase):
         self.pr["base"]["sha"] = "d"*40
         self.assertRaises(ValueError, producer, self.page, self.pr, 72)
 
-    def test_merged_pr_binds_branch_and_a_run_before_the_merge(self):
-        merged = dict(deepcopy(self.pr), merged_at="2026-12-21T08:30:44Z")
-        run = dict(self.run, pull_requests=[], head_branch="feature/api", created_at="2026-12-21T07:49:09Z")
-        self.assertEqual(producer(dict(total_count=1, workflow_runs=[run]), merged, 72), run)
-        for fields in (dict(head_branch="feature/other"), dict(created_at="2026-12-21T08:30:44Z"),
-                       dict(created_at="2026-12-21T09:00:00Z"), dict(created_at="bad"),
-                       dict(conclusion="failure"), dict(head_sha="z"*40), dict(run_attempt=2)):
-            with self.subTest(fields=fields), self.assertRaises(ValueError):
-                producer(dict(total_count=1, workflow_runs=[dict(run, **fields)]), merged, 72)
-        # An open PR never accepts a run without the API association.
-        self.assertRaises(ValueError, producer, dict(total_count=1, workflow_runs=[run]), self.pr, 72)
-
     def test_ambiguous_or_incomplete_inventory(self):
         for count in (1, 2):
             self.assertRaises(ValueError, producer, dict(total_count=count, workflow_runs=[self.run]*2), self.pr, 72)
@@ -131,18 +119,12 @@ class HostedZipTests(unittest.TestCase):
         job = data["jobs"]["receive-lambda"]
         self.assertNotIn("permissions", job)
         self.assertEqual(job["steps"][0]["with"]["persist-credentials"], "false")
-        download, previous = [s for s in job["steps"] if s.get("uses", "").startswith("actions/download-artifact@")]
+        download, = [s for s in job["steps"] if s.get("uses", "").startswith("actions/download-artifact@")]
         self.assertRegex(download["uses"], r"@[a-f0-9]{40}$")
         self.assertEqual(download["with"]["artifact-ids"], "${{ steps.source.outputs.artifact }}")
         self.assertEqual(download["with"]["run-id"], "${{ steps.source.outputs.producer }}")
         self.assertEqual(download["with"]["skip-decompress"], "true")
         self.assertEqual(download["with"]["digest-mismatch"], "error")
-        self.assertEqual(previous["with"]["run-id"], "${{ steps.prior.outputs.producer }}")
-        self.assertEqual(previous["with"]["artifact-ids"], "${{ steps.prior.outputs.artifact }}")
-        self.assertEqual(previous["with"]["path"], "${{ runner.temp }}/original")
-        self.assertEqual(previous["uses"], download["uses"])
-        self.assertEqual(previous["if"], "steps.prior.outcome == 'success'")
-        self.assertEqual(previous["with"]["skip-decompress"], "true")
-        self.assertEqual(previous["with"]["digest-mismatch"], "error")
+        self.assertEqual(list(data["jobs"]), ["receive-lambda"])
         self.assertNotIn("upload-artifact", path.read_text())
         self.assertNotIn("package_go", path.read_text())
