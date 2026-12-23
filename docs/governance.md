@@ -22,7 +22,7 @@ Feature runs with read-only repository permissions. Release and Main are simulat
 ### Evidence for the release-target PR
 
 - Compare each Feature preview record with the integrated candidate, source tree, tool versions, adapter pins, configuration and lock hashes. Match the matrix fingerprint and artifact subject. The three examples must each run once. Only the Docker jobs for the two ZIP profiles may skip.
-- Review all eight dependencies of flowaxis-merge in Library checks, including the read-only safeguards and isolated custody jobs. The separate Lambda ZIP handoff is outside that aggregate. Check receive-lambda, resume-stack and confirm-delivery on the same head and inspect the [original upload receipt](promotion-simulation.md#go-zip-reuse).
+- Review all eight dependencies of flowaxis-merge in Library checks, including the read-only safeguards and isolated custody jobs. The separate Lambda ZIP handoff is outside that aggregate. Check receive-lambda on the same head and inspect the [original upload receipt](promotion-simulation.md#go-zip-reuse).
 - Record the head, base, candidate, run links, expected skips and unresolved review decisions on the PR. Recheck both parents before integration. A passing candidate still requires human review and authorization.
 
 ## Publication is a separate decision
