@@ -4,8 +4,6 @@
 
 - Before hosted Lambda reuse, require the original build upload ID and digest, preview provenance and unchanged app/go.mod and app/go.sum. Missing evidence blocks selection. Keep the runtime pin and the public fixture separate from the external EC2 pilot.
 
-- Keep confirm-delivery read-only. Recover the same event from the simulated target before requesting a ZIP. Reject missing recovery evidence or drift. Never rebuild or replay Main to infer success.
-
 - `pipeline.yaml` describes the application, not the orchestration or permissions. Major contracts remain backward compatible after publication.
 - Keep Feature, Release and Main as the three public entrypoints. Use static, allowlisted adapter references; never execute arbitrary YAML as shell code. No AWS credentials on Feature.
 - Mandatory checks fail closed; only explicitly inapplicable jobs may be skipped. Main and release branches require PRs. No automatic merge, bypass or infrastructure changes without authorization.
@@ -17,7 +15,7 @@ Read roadmap.md and docs/progress.md before changes and update both with scope, 
 When updating Feature, read docs/feature.md. Pin the adapter and Core tool revisions and verify both ZIP and OCI PR candidates. Keep promotion read-only.
 Keep F5 in a separate contents-read PR job. Use synthetic claims and temporary state. Re-run adapter and integration tests whenever pins change.
 Keep Release and Main simulations read-only. Test both HOM modes and fail closed on stale evidence, denied approvals, uncertain readback and tag collisions.
-Preserve the flowaxis-merge result check and the read-only review workflow. Pin shared cross-repository workflows by commit.
+Preserve the flowaxis-merge result check and the read-only review workflow. Pin shared flowaxis-dev workflows and actions to immutable major tags (`@vN`, protected by the immutable-version-tags ruleset); a change ships as a new major. Pin third-party actions by full commit SHA.
 
 Preserve the Python ZIP and reviewed Terraform fixture alongside the two Go scenarios. Verify independent push and PR evidence against bytes and test durable replay rejection. Never authorize a deployment from the comparison.
 
@@ -99,10 +97,4 @@ Only same-repository Core release PRs may upload the public Lambda ZIP. Keep the
 
 Keep receive-lambda.yml independent of check.yml. Require both successful runs for the same internal release candidate. Preserve read-only permissions, first attempts, exact artifact ID and Feature verification. Do not use workflow_run with elevated privileges, dispatches, a latest-run lookup or a rebuild fallback.
 
-For the foundation draft preserve the ZIP from the tested tip of the last input-changing push. For other synchronized release PRs preserve the original artifact of the last first-parent delivery input change. Check both candidate trees, ancestry, input identity and independent run IDs. Never substitute a new build for a missing prior artifact. Release and Main revisions are simulation roles only.
-
-Keep the stacked rehearsal read-only. Require two linear commits or more per downstream draft, limited to docs/rehearsal Markdown. Check the live PR links twice and require the exact upstream receipts. No pushes to protected targets or synthetic approvals outside the simulator.
-
-The foundation receiver resumes the draft simulations on Feature synchronization. Preserve exact first-attempt evidence, the previous origin on stable inputs, read-only jobs and draft history checks. Never execute an older draft tree. Inspect resume-stack separately from the historical downstream PR checks.
-
-Keep protected-lambda.yml read-only and restricted to protected pushes. Never run PR code on a protected push. Check the historical candidate base separately from live tips and bind both tips to the Release receipt. Exercise isolated and simultaneous advances on resume-stack. Validate both protected histories from the historical fork, recheck both tips and simulate each stage at its own tip. Never carry an obsolete Release receipt into Main. Keep the shared queue and gate download, Release and Main on an explicit selection. Select one push from the exact ref activities before download. Recheck ownership at each stage. Never infer permission to replay from absent Actions history. Test both event orders and interruption after Main readback with no completion marker. Keep the stable delivery key separate from the per-run receipt. A PR run cannot certify activation on protected branches.
+Delivery validation belongs to the consumer repository owner. Each consumer runs Feature, Release and Main from its own `pipeline.yaml`: build, tests, artifact validation and IaC validation run on that repository's candidate. Core no longer keeps a push rehearsal that reuses its own original Lambda ZIP across protected branches or PR revisions. Do not reintroduce cross-revision or protected-push ZIP reuse.

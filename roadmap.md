@@ -22,7 +22,7 @@ Item 01 · Same-event recovery implemented in the offline receiver. Acceptance r
 | P2 | Other runtimes/clouds | Independent previews | Independent contract and integration tests |
 
 No major tag will be released until the corresponding compatibility and integration gates pass.
-F7 integrated on 2026-12-21. The protected-lambda rehearsal fails closed on the integrating pushes by design. No tag, release or cloud operation. F8 cloud pilot cancelled in favour of offline tests.
+F7 integrated on 2026-12-21. The protected-lambda rehearsal was retired on 2026-12-23: consumers validate delivery from their own pipeline.yaml. F8 cloud pilot cancelled in favour of offline tests.
 
 - Offline qualification in PR #1 covers OCI manifest reproducibility and signed comparison across runs. Protected signing, storage, registry readback and live approval remain separate gates.
 

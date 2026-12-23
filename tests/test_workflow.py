@@ -5,8 +5,27 @@ import unittest
 import yaml
 from tools.provenance import MATRIX
 
+# Internal flowaxis-dev references use immutable major tags (vN, protected by the
+# immutable-version-tags ruleset) or a full commit; third-party actions need a full commit.
+INTERNAL = r"^flowaxis-dev/[A-Za-z0-9._-]+(/[^@\s]+)?@(v[1-9][0-9]*|[0-9a-f]{40})$"
+THIRD_PARTY = r"@[0-9a-f]{40}$"
+
+
+def pin(ref):
+    return INTERNAL if ref.startswith("flowaxis-dev/") else THIRD_PARTY
+
 
 class WorkflowTests(unittest.TestCase):
+    def test_pin_patterns(self):
+        sha = "a" * 40
+        for ref in ("flowaxis-dev/core/.github/workflows/review.yml@v1", "flowaxis-dev/iac-terraform@v12",
+                    "flowaxis-dev/iac-terraform@" + sha, "actions/checkout@" + sha):
+            self.assertRegex(ref, pin(ref))
+        for ref in ("flowaxis-dev/core/.github/workflows/review.yml@main", "flowaxis-dev/iac-terraform@release/0.1.0",
+                    "flowaxis-dev/iac-terraform@v1.0.0", "flowaxis-dev/iac-terraform@v0", "flowaxis-dev/iac-terraform@latest",
+                    "flowaxis-dev/iac-terraform@v1-beta", "actions/checkout@v4", "actions/checkout@main"):
+            self.assertNotRegex(ref, pin(ref))
+
     def test_feature_permissions_and_refs(self):
         text = (Path(__file__).resolve().parents[1] / ".github/workflows/feature.yml").read_text()
         workflow = yaml.safe_load(text)
@@ -16,7 +35,7 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn("timeout-minutes", job)
             for step in job["steps"]:
                 if "uses" in step:
-                    self.assertRegex(step["uses"], r"@[0-9a-f]{40}$")
+                    self.assertRegex(step["uses"], pin(step["uses"]))
                 if step.get("uses", "").startswith("flowaxis-dev/iac-terraform@"):
                     self.assertEqual(step["uses"].split("@")[1], MATRIX["adapters"]["iac-terraform"])
                     self.assertEqual(step["with"]["reviewed-example"], "true")
@@ -54,7 +73,7 @@ class WorkflowTests(unittest.TestCase):
         setup = yaml.safe_load((root / "actions/simulation/action.yml").read_text())
         for step in setup["runs"]["steps"]:
             if "uses" in step:
-                self.assertRegex(step["uses"], r"@[0-9a-f]{40}$")
+                self.assertRegex(step["uses"], pin(step["uses"]))
             if "with" in step and "repository" in step["with"]:
                 self.assertFalse(step["with"]["persist-credentials"])
                 self.assertRegex(step["with"]["ref"], r"^[0-9a-f]{40}$")

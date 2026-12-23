@@ -2,7 +2,7 @@
 
 ## Boundaries
 
-`core` owns the contract, routing, source control, Docker validation, PR/tag creation and common checks. `runtime-*` owns language setup, build, test and package. `iac-*` owns validate/plan/apply. `cloud-*` owns cloud identity, publish and deployment. `bootstrap` provides generic administrative IaC. Actual account-specific administration is separate and private. References use public major versions such as `@v1`; only a controlled release identity may update major refs. Retain exact immutable SHAs and release records for audit and rollback.
+`core` owns the contract, routing, source control, Docker validation, PR/tag creation and common checks. `runtime-*` owns language setup, build, test and package. `iac-*` owns validate/plan/apply. `cloud-*` owns cloud identity, publish and deployment. `bootstrap` provides generic administrative IaC. Actual account-specific administration is separate and private. Internal `flowaxis-dev` references use immutable major tags such as `@v1`. The `immutable-version-tags` ruleset blocks update, deletion and force pushes of `v*`, so a major never moves: a fix ships as a new major. Third-party actions stay pinned to full 40-character commit SHAs. Retain release records for audit and rollback.
 
 ## Promotion
 

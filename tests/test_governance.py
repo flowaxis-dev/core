@@ -75,6 +75,7 @@ class GovernanceTests(unittest.TestCase):
         ):
             repos = {s["with"]["repository"] for s in steps if "repository" in s.get("with", {})}
             self.assertEqual(repos, {"flowaxis-dev/" + name for name in expected})
+        self.assertRegex(MATRIX["adapters"]["iac-terraform"], r"^(v[1-9][0-9]*|[0-9a-f]{40})$")
         self.assertIn("flowaxis-dev/iac-terraform@" + MATRIX["adapters"]["iac-terraform"],
                       [s.get("uses") for s in feature["jobs"]["validate"]["steps"]])
         for tool in ("go", "python"):
