@@ -96,7 +96,12 @@ def verify_pair(push, pull, *, artifact, ledger, now):
 
 if __name__ == "__main__":
     record = manifest(os.environ)
-    if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != record["core"]:
+    # job.workflow_sha is the tag object when the caller pins an annotated tag, so compare the
+    # commit it names. The record keeps the original SHA, as referenced_workflows reports it.
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    named = subprocess.run(["git", "rev-parse", "--verify", record["core"] + "^{commit}"],
+                           capture_output=True, text=True)
+    if named.returncode or named.stdout.strip() != head:
         raise SystemExit("library checkout mismatch")
     encoded = json.dumps(record, sort_keys=True, separators=(",", ":"))
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
