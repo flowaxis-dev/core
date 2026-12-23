@@ -51,3 +51,5 @@ F7 integrated on 2026-12-21. The protected-lambda rehearsal was retired on 2026-
 - Exercise the original Go ZIP across separate Feature, Release and Main drafts with multi-commit histories. Protected integration and production remain unqualified.
 
 - Automatic resumption on Feature advances with multi-commit qualification and no rebuild during promotion. A read-only protected push workflow serializes isolated and simultaneous advances on compatible histories. Both protected tips are checked again before each stage. Elect one push before download from repository activity. Test loss of peer logs and failure before completion. Keep the original Feature evidence mandatory. Activation and a real protected push remain unverified until integration.
+
+- Feature caches the validated pipeline.yaml, Go modules and the test compile cache. Billed minutes on private consumers depend on job count, which did not change.

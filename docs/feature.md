@@ -12,6 +12,16 @@ The reusable workflow in .github/workflows/feature.yml runs on a consumer push o
 
 A successful run records revision, tree, repository, run, attempt, architecture, input hashes, adapter pins and artifact identity in the step summary. Artifacts expire with their runners. This summary cannot authorize publication or deployment. No OIDC request, cloud publisher, real plan, apply, deploy or tag is part of this workflow.
 
+## Caches
+
+Feature restores three GitHub Actions caches. A hit on the first one skips schema validation and trusts the stored result. Anything that can write to the cache scope of that branch or pull request can alter it.
+
+- The validated form of pipeline.yaml, keyed on the file, the validator, the contracts and the Python lock. A hit skips the Python setup and the schema validation. Paths, branch, input digests and tree are still read from the checkout on every run.
+- Go modules, keyed on go.mod and go.sum, only when go.sum exists. The build job saves them and the test job restores them. `go mod verify` still runs.
+- The Go compile cache of the test job, keyed on the Go module files. The build job never restores compiled objects.
+
+A pull request reads caches from its own ref and its base branch, so the first run of a branch is normally cold. GitHub bills private repositories per job in whole minutes, so a saving inside a job shorter than one minute does not reduce billed minutes.
+
 ## Maintaining the pins
 
 Update the helper commit and adapter SHAs in feature.yml together with the compatibility matrix. The Core checkout uses the immutable SHA of the executing reusable workflow. External adapters must match contracts/compatibility.json. Qualify the new pins on all three PR fixtures before release. Re-run the full workflow after a pin or input change. A runner-local build and the read-only preview do not establish trusted provenance for Release.
