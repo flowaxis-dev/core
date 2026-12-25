@@ -1,0 +1,64 @@
+name: Resolve target
+# Reusable helper. Reads one AWS target from the caller's pipeline.yaml. No credentials.
+# The outputs select a target. Only the trust policy of each AWS role authorizes access.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: prod or hom
+        type: string
+        required: true
+      config:
+        type: string
+        default: pipeline.yaml
+    outputs:
+      enabled:
+        value: ${{ jobs.target.outputs.enabled }}
+      account:
+        value: ${{ jobs.target.outputs.account }}
+      region:
+        value: ${{ jobs.target.outputs.region }}
+      app:
+        value: ${{ jobs.target.outputs.app }}
+      publish-role:
+        value: ${{ jobs.target.outputs.publish-role }}
+      plan-role:
+        value: ${{ jobs.target.outputs.plan-role }}
+      apply-role:
+        value: ${{ jobs.target.outputs.apply-role }}
+permissions:
+  contents: read
+jobs:
+  target:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      enabled: ${{ steps.target.outputs.enabled }}
+      account: ${{ steps.target.outputs.account }}
+      region: ${{ steps.target.outputs.region }}
+      app: ${{ steps.target.outputs.app }}
+      publish-role: ${{ steps.target.outputs.publish-role }}
+      plan-role: ${{ steps.target.outputs.plan-role }}
+      apply-role: ${{ steps.target.outputs.apply-role }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: src
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: library
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install --only-binary=:all: --require-hashes -r library/ci-linux-py312.lock
+      - name: Validate pipeline.yaml and select the target
+        id: target
+        env:
+          CONFIG: ${{ inputs.config }}
+          TARGET: ${{ inputs.environment }}
+        run: python -B library/tools/resolve_target.py "src/$CONFIG" "$TARGET"

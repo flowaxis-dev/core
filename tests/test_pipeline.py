@@ -32,6 +32,15 @@ class ContractTests(unittest.TestCase):
     def test_hom_disabled_with_account(self):
         self.data["aws"]["hom"]["account"] = "111111111111"
         with self.assertRaises(ValidationError): self.check()
+    def test_hom_disabled_with_full_target(self):
+        self.data["aws"]["hom"] = {"enabled": False, **copy.deepcopy(self.data["aws"]["prod"])}
+        self.assertIs(self.check()["aws"]["hom"]["enabled"], False)
+        del self.data["aws"]["hom"]["lambda"]
+        with self.assertRaises(ValidationError): self.check()
+    def test_hom_disabled_with_another_service(self):
+        self.data["aws"]["hom"] = {"enabled": False, **copy.deepcopy(self.data["aws"]["prod"]),
+                                   "ec2": {"deployment-group": "example"}}
+        with self.assertRaises(ValidationError): self.check()
     def test_hom_enabled_missing_target(self):
         self.data["aws"]["hom"] = {"enabled": True, "account": "111111111111", "region": "us-east-1"}
         with self.assertRaises(ValidationError): self.check()

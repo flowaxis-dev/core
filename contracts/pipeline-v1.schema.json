@@ -220,7 +220,7 @@
               "type": "object",
               "properties": {
                 "enabled": {
-                  "const": true
+                  "type": "boolean"
                 },
                 "account": {
                   "type": "string",
@@ -441,11 +441,9 @@
               },
               "hom": {
                 "if": {
-                  "properties": {
-                    "enabled": {
-                      "const": true
-                    }
-                  }
+                  "required": [
+                    "account"
+                  ]
                 },
                 "then": {
                   "required": [
@@ -530,11 +528,9 @@
               },
               "hom": {
                 "if": {
-                  "properties": {
-                    "enabled": {
-                      "const": true
-                    }
-                  }
+                  "required": [
+                    "account"
+                  ]
                 },
                 "then": {
                   "required": [
@@ -605,11 +601,9 @@
               },
               "hom": {
                 "if": {
-                  "properties": {
-                    "enabled": {
-                      "const": true
-                    }
-                  }
+                  "required": [
+                    "account"
+                  ]
                 },
                 "then": {
                   "required": [
