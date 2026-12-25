@@ -39,3 +39,7 @@ See [v1 compatibility, merge review and provenance](docs/governance.md) and [pil
 The [independent Lambda ZIP receiver](docs/custody.md#independent-actions-receiver) runs on the same internal release PR in a separate workflow. Review both Library checks and Lambda ZIP handoff for the same candidate.
 
 Delivery validation belongs to the consumer repository owner. Each consumer runs Feature, Release and Main from its own `pipeline.yaml`: build, tests, artifact validation and IaC validation run on that repository's candidate. Core no longer keeps a push rehearsal that reuses its own original Lambda ZIP across protected branches or PR revisions.
+
+## Target helper
+
+`.github/workflows/target.yml` validates the caller's `pipeline.yaml` and returns the account, region, function and role names of `prod` or `hom` for the `cloud-aws` and `iac-opentofu` workflows. It has no credentials. Lambda only. When HOM is disabled it returns `enabled=false` and no target, so the dependent jobs are skipped. `roles.deploy` is still required by the schema and is not returned: those workflows change aliases in Apply.
