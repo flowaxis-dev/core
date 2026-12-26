@@ -1,0 +1,82 @@
+# Copy to .github/workflows/delivery.yml. To run: pick the branch and the action.
+# main delivers to prod and release/** to sandbox.
+name: Delivery
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [lambda-deploy, terraform-plan, terraform]
+        required: true
+permissions: {}
+concurrency:
+  group: delivery-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  target:
+    permissions:
+      contents: read
+    uses: flowaxis-dev/core/.github/workflows/target.yml@v2
+    with:
+      action: ${{ inputs.action }}
+  publish:
+    needs: target
+    if: needs.target.outputs.publish == 'true'
+    permissions:
+      attestations: write
+      contents: read
+      id-token: write
+    uses: flowaxis-dev/cloud-aws/.github/workflows/lambda-publish.yml@v7
+    with:
+      enabled: ${{ needs.target.outputs.enabled == 'true' }}
+      environment: ${{ needs.target.outputs.environment }}
+      account-id: ${{ needs.target.outputs.account }}
+      region: ${{ needs.target.outputs.region }}
+      prefix: ${{ needs.target.outputs.prefix }}
+      app: ${{ needs.target.outputs.app }}
+      working-directory: ${{ needs.target.outputs.app-directory }}
+  plan:
+    needs: target
+    if: needs.target.outputs.operation == 'plan'
+    permissions:
+      contents: read
+      id-token: write
+    uses: flowaxis-dev/iac-opentofu/.github/workflows/plan.yml@v3
+    with:
+      enabled: ${{ needs.target.outputs.enabled == 'true' }}
+      environment: ${{ needs.target.outputs.environment }}
+      account-id: ${{ needs.target.outputs.account }}
+      region: ${{ needs.target.outputs.region }}
+      prefix: ${{ needs.target.outputs.prefix }}
+      project: ${{ needs.target.outputs.project }}
+      app: ${{ needs.target.outputs.app }}
+      working-directory: ${{ needs.target.outputs.infra-directory }}
+      destroy: ${{ needs.target.outputs.destroy == 'true' }}
+    secrets:
+      TOFU_ENCRYPTION_PASSPHRASE: ${{ secrets.TOFU_ENCRYPTION_PASSPHRASE }}
+      TOFU_INPUTS: ${{ secrets.TOFU_INPUTS }}
+  # terraform skips publish and keeps the ZIP of the state. A failed publish stops here.
+  deploy:
+    needs: [target, publish]
+    if: >-
+      !cancelled() && needs.target.result == 'success' &&
+      contains(fromJSON('["apply", "destroy"]'), needs.target.outputs.operation) &&
+      (needs.publish.result == 'success' || (needs.publish.result == 'skipped' && needs.target.outputs.publish == 'false'))
+    permissions:
+      contents: read
+      id-token: write
+    uses: flowaxis-dev/iac-opentofu/.github/workflows/deploy.yml@v3
+    with:
+      enabled: ${{ needs.target.outputs.enabled == 'true' }}
+      environment: ${{ needs.target.outputs.environment }}
+      account-id: ${{ needs.target.outputs.account }}
+      region: ${{ needs.target.outputs.region }}
+      prefix: ${{ needs.target.outputs.prefix }}
+      project: ${{ needs.target.outputs.project }}
+      app: ${{ needs.target.outputs.app }}
+      working-directory: ${{ needs.target.outputs.infra-directory }}
+      destroy: ${{ needs.target.outputs.destroy == 'true' }}
+      artifact: ${{ needs.publish.outputs.artifact }}
+    secrets:
+      TOFU_ENCRYPTION_PASSPHRASE: ${{ secrets.TOFU_ENCRYPTION_PASSPHRASE }}
+      TOFU_INPUTS: ${{ secrets.TOFU_INPUTS }}

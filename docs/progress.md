@@ -283,3 +283,9 @@ At the owner's request the Protected Lambda rehearsal and the related reuse of t
 ## 2026-12-25 - Configured but disabled HOM
 
 The schema accepts `aws.hom.enabled: false` together with a complete target. Partial targets and a target for another service are still refused, and every configuration valid before remains valid. New `tools/resolve_target.py` and `target.yml` expose one Lambda target to callers and refuse a shared PROD and HOM account. Contract and target tests pass locally. The simulations keep requiring `enabled: true`. The helper workflow was not run and nothing touched AWS.
+
+## 2026-12-26 - pipeline.yaml v2
+
+New contract `contracts/pipeline-v2.schema.json`: `sandbox` instead of `hom`, `aws.prefix` instead of `roles`, and an optional `infra.destroy`. The `v1` schema did not change. `target.yml` now takes an action, decides the environment by the branch and requires `v2`. Its input `environment` and its role outputs, published in `v1.1.0`, are gone: callers of that tag keep working, and `v2` is a new major. `examples/delivery` has the file and the caller workflow, and a test compares the caller with the outputs of `target.yml`. Contract, target and workflow tests pass locally. The workflows were not run and nothing touched AWS.
+
+The account test of the custom subject was skipped by decision of the owner. The README now says that it is untested and that no state may move before it.

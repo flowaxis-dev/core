@@ -2,6 +2,7 @@
 import argparse
 import os
 from pathlib import Path
+import re
 import sys
 
 if __package__:
@@ -9,32 +10,54 @@ if __package__:
 else:
     from validate_pipeline import MAX_BYTES, validate
 
+ACTIONS = ("lambda-deploy", "terraform-plan", "terraform")
 
-def resolve(raw, environment):
-    """Return the workflow outputs. A disabled target returns enabled=false and nothing else."""
+
+class Refused(ValueError):
+    """A message that is safe to print: it never quotes the configuration."""
+
+
+def environment(ref):
+    """The branch decides the environment. Nobody chooses it when a run starts."""
+    if ref == "refs/heads/main":
+        return "prod"
+    if re.fullmatch(r"refs/heads/release/[A-Za-z0-9._/-]+", ref):
+        return "sandbox"
+    raise Refused("only main (prod) and release/** (sandbox) deliver")
+
+
+def resolve(raw, ref, action):
+    """Return the workflow outputs. A disabled sandbox returns enabled=false and no target."""
+    if action not in ACTIONS:
+        raise Refused("unknown action, use " + ", ".join(ACTIONS))
+    name = environment(ref)
     data = validate(raw)
-    if data["deployment"]["service"] != "lambda":
-        raise ValueError("only Lambda targets are supported")
-    if environment not in ("prod", "hom"):
-        raise ValueError("unknown environment")
-    target = data["aws"][environment]
-    if environment == "hom" and target["enabled"] is not True:
-        return {"enabled": "false"}
-    other = data["aws"]["prod" if environment == "hom" else "hom"]
-    if other.get("account") == target["account"]:
-        raise ValueError("prod and hom need separate accounts")
-    return {"enabled": "true", "account": target["account"], "region": target["region"],
-            "app": target["lambda"]["function-name"],
-            **{f"{name}-role": target["roles"][name] for name in ("publish", "plan", "apply")}}
+    if data["schema"] != "v2":
+        raise Refused("this version needs schema v2, see docs/pipeline-v2.md")
+    if data["deployment"]["service"] != "lambda" or data["infra"]["engine"] != "opentofu":
+        raise Refused("only Lambda targets with OpenTofu are supported")
+    target = data["aws"][name]
+    if target.get("enabled") is False:
+        return {"enabled": "false", "environment": name}
+    destroy = data["infra"].get("destroy", False)
+    if action == "lambda-deploy" and destroy:
+        raise Refused("infra.destroy is true, so nothing was published. Set it to false to deploy, "
+                      "or run the terraform action to destroy")
+    prefix, account, region = data["aws"]["prefix"], target["account"], target["region"]
+    return {"enabled": "true", "environment": name, "account": account, "region": region,
+            "app": target["lambda"]["function-name"], "project": data["project"]["name"], "prefix": prefix,
+            "app-directory": data["build"]["working-directory"], "infra-directory": data["infra"]["working-directory"],
+            "destroy": str(destroy).lower(), "publish": str(action == "lambda-deploy").lower(),
+            "operation": "plan" if action == "terraform-plan" else "destroy" if destroy else "apply"}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
-    parser.add_argument("environment")
+    parser.add_argument("action")
     args = parser.parse_args()
     with args.config.open("rb") as source:
-        outputs = resolve(source.read(MAX_BYTES + 1), args.environment)
+        outputs = resolve(source.read(MAX_BYTES + 1), os.environ["GITHUB_REF"], args.action)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
         stream.writelines(f"{key}={value}\n" for key, value in outputs.items())
     print(f"TARGET={'ENABLED' if outputs['enabled'] == 'true' else 'DISABLED'}")
@@ -43,5 +66,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except Refused as reason:
+        print(f"::error::{reason}")
+        sys.exit("TARGET=REFUSED")
     except Exception:
         sys.exit("TARGET=INVALID")

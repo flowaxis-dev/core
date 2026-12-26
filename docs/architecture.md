@@ -21,6 +21,10 @@ The candidate schema covers Go on AWS (Lambda ZIP and ECS/EC2 OCI) and a Python 
 
 ECS and EC2 require `app/Dockerfile`, context `app/`, no overrides. Feature validates actual image build on a disposable runner without publication or AWS credentials. Lambda ZIP does not require Docker. See `docs/adr/0001-container-build.md`.
 
+## Contract v2
+
+`schema: v2` serves the real delivery through `target.yml`, with the environments `sandbox` and `prod`, no roles in the file and `infra.destroy`. The branch decides the environment and there is no approval between plan and apply, by decision of the owner. The table above and the simulations describe `v1`, which stays valid. See [pipeline v2](pipeline-v2.md).
+
 ## Pending design gates
 
 - Define exact release selection and safe branch creation event handling.

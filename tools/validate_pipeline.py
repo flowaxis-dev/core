@@ -7,7 +7,9 @@ import yaml
 from jsonschema import Draft202012Validator
 
 MAX_BYTES = 65536
-SCHEMA = Path(__file__).resolve().parents[1] / "contracts/pipeline-v1.schema.json"
+CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
+# v1 stays readable for the simulations and for consumers that have not moved yet.
+SCHEMAS = {name: CONTRACTS / f"pipeline-{name}.schema.json" for name in ("v1", "v2")}
 
 class UniqueSafeLoader(yaml.SafeLoader):
     def construct_scalar(self, node):
@@ -39,13 +41,21 @@ def validate(raw):
         if isinstance(token, yaml.tokens.TagToken):
             raise yaml.YAMLError("explicit tags are unsupported")
     data = yaml.load(raw, Loader=UniqueSafeLoader)
-    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    # An unknown version is judged, and refused, by the newest contract.
+    version = data.get("schema") if isinstance(data, dict) else None
+    path = SCHEMAS.get(version) if isinstance(version, str) else None
+    schema = json.loads((path or SCHEMAS["v2"]).read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
     Draft202012Validator(schema).validate(data)
     for stage in ("build", "test"):
         for key, value in data[stage].items():
             if isinstance(value, str) and key != "script" and not value.isprintable():
                 raise ValueError("invalid stage value")
+    if data["schema"] == "v2":
+        sandbox, prod = data["aws"]["sandbox"], data["aws"]["prod"]
+        if sandbox.get("account") == prod["account"]:
+            raise ValueError("sandbox and prod need separate accounts")
+        return data
     for target in data["aws"].values():
         if "roles" in target and len(set(target["roles"].values())) != 4:
             raise ValueError("each operation requires a separate role")
