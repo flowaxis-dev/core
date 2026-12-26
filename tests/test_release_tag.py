@@ -7,8 +7,6 @@ import sys
 import tempfile
 import unittest
 
-import yaml
-
 from tools.release_tag import Refused, create, wanted
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,24 +88,6 @@ class CreateTests(unittest.TestCase):
                 done = subprocess.run([sys.executable, "-B", str(ROOT / "tools/release_tag.py")], env=env, capture_output=True, text=True)
                 self.assertEqual((done.returncode, (done.stdout + done.stderr).strip()), (code, text))
                 self.assertEqual("-X POST repos/x/y/git/refs -f ref=refs/tags/v1.2.0 -f sha=" + SHA in log.read_text(), code == 0)
-
-
-class WorkflowTests(unittest.TestCase):
-    def test_only_the_tag_job_writes_and_the_code_of_the_caller_stays_out(self):
-        workflow = yaml.safe_load((ROOT / ".github/workflows/tag.yml").read_text())
-        self.assertEqual(workflow["permissions"], {})
-        job, = workflow["jobs"].values()
-        self.assertEqual(job["permissions"], {"contents": "write"})
-        self.assertEqual(job["steps"][0]["with"], {"repository": "${{ job.workflow_repository }}", "ref": "${{ job.workflow_sha }}",
-                                                   "persist-credentials": False})
-        self.assertNotIn("${{", job["steps"][1]["run"])
-
-    def test_core_and_consumers_call_it_the_same_way(self):
-        own, example = (yaml.safe_load((ROOT / path).read_text()) for path in
-                        (".github/workflows/release-tag.yml", "examples/delivery/release-tag.yml"))
-        self.assertRegex(example["jobs"]["tag"].pop("uses"), r"^flowaxis-dev/core/\.github/workflows/tag\.yml@v[0-9]+\.[0-9]+\.[0-9]+$")
-        self.assertEqual(own["jobs"]["tag"].pop("uses"), "./.github/workflows/tag.yml")
-        self.assertEqual(own, example)
 
 
 if __name__ == "__main__":

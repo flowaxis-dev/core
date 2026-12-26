@@ -41,10 +41,15 @@ def api(*arguments):
     return done.stdout
 
 
+def versions(repository, call=api):
+    """Every version tag, by name."""
+    tags = call("--paginate", f"repos/{repository}/git/matching-refs/tags/v", "--jq", ".[].ref").split()
+    return {name: version(name) for name in (ref.removeprefix("refs/tags/") for ref in tags) if version(name)}
+
+
 def create(repository, tag, commit, call=api):
     """Return created or unchanged. A version that is in use or not newer is refused, because tags are permanent."""
-    tags = call("--paginate", f"repos/{repository}/git/matching-refs/tags/v", "--jq", ".[].ref").split()
-    found = {name: version(name) for name in (ref.removeprefix("refs/tags/") for ref in tags) if version(name)}
+    found = versions(repository, call)
     if tag in found:
         if json.loads(call(f"repos/{repository}/commits/{tag}"))["sha"] == commit:
             return "unchanged"

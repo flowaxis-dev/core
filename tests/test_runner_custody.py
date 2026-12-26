@@ -38,6 +38,14 @@ class RunnerTests(unittest.TestCase):
         for key in self.env:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 self.resolve(**{key: "wrong"})
+        base = self.event["pull_request"]["base"]
+        for ref in ("main", "release/2.10.0"):
+            base["ref"] = ref
+            self.assertEqual(self.resolve(), self.origin)
+        for ref in ("release/2.1", "release/02.1.0", "release/2.1.0/x", "xmain", "feature/x"):
+            base["ref"] = ref
+            self.assertRaises(ValueError, self.resolve)
+        base["ref"] = "main"
         self.event["pull_request"]["head"]["repo"]["id"] += 1
         self.assertRaises(ValueError, self.resolve)
 

@@ -1,0 +1,18 @@
+# Copy to .github/workflows/release-flow.yml. A push to feature/** opens the pull request into release/X.Y.Z, a push to
+# release/X.Y.Z opens the one into main, and the merge into main creates the tag vX.Y.Z.
+name: Release flow
+on:
+  push:
+    branches: ['feature/**', 'dev/**', 'fix/**', fix, 'release/**']
+  pull_request:
+    types: [closed]
+    branches: [main]
+permissions: {}
+jobs:
+  flow:
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: flowaxis-dev/core/.github/workflows/flow.yml@v2.1.0
+    secrets:
+      FLOW_TOKEN: ${{ secrets.FLOW_TOKEN }}

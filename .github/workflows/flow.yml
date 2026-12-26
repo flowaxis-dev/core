@@ -1,0 +1,50 @@
+name: Flow
+# Reusable helper for feature -> release/X.Y.Z -> main -> tag. People merge; this opens the pull requests and creates the tag.
+# It never merges and never runs or checks out code of the caller.
+on:
+  workflow_call:
+    secrets:
+      FLOW_TOKEN:
+        description: Optional. Token of a GitHub App or person with contents and pull requests write, so that checks start alone
+        required: false
+permissions: {}
+jobs:
+  pull-request:
+    if: github.event_name == 'push' && !github.event.deleted
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: flow-pull-request-${{ github.repository }}-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - name: Open the next pull request
+        env:
+          GH_TOKEN: ${{ secrets.FLOW_TOKEN || github.token }}
+        run: python3 -B tools/release_flow.py
+  tag:
+    if: github.event_name == 'pull_request' && github.event.pull_request.merged == true && github.base_ref == 'main' && startsWith(github.head_ref, 'release/')
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: flow-tag-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - name: Create the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/release_tag.py
