@@ -45,3 +45,24 @@ Delivery validation belongs to the consumer repository owner. Each consumer runs
 > **Not tested in AWS.** The separation by `repository_id:<ID>` is documented by AWS and was only modelled offline here. Do not migrate any state to the new key before confirming, in a real account, that a repository reaches its own key and is refused on the key of another.
 
 `.github/workflows/target.yml` reads the caller's `pipeline.yaml` with `schema: v2` and one action, `lambda-deploy`, `terraform-plan` or `terraform`. The branch decides the environment: `main` is `prod` and `release/**` is `sandbox`. It returns the account, region, prefix, function and operation for the `cloud-aws` and `iac-opentofu` workflows. It has no credentials. Lambda with OpenTofu only. When `sandbox` is disabled it returns `enabled=false` and no target, so the dependent jobs are skipped. See [delivery with `pipeline.yaml` v2](docs/pipeline-v2.md) for the setup, the example and the migration.
+
+## Release flow
+
+`feature/**` to `release/X.Y.Z` to `main` to the tag `vX.Y.Z`. People only merge. `.github/workflows/flow.yml` does the rest. Copy [`examples/delivery/release-flow.yml`](examples/delivery/release-flow.yml) to `.github/workflows/`.
+
+| What happens | What the flow does |
+| --- | --- |
+| Push to `feature/**`, `dev/**`, `fix/**` or `fix` | Opens the pull request into the open release |
+| Push to `release/X.Y.Z`, which includes the merge of a feature | Opens the pull request into `main`, titled `release: vX.Y.Z` |
+| Merge of `release/X.Y.Z` into `main` | Creates the tag `vX.Y.Z` on the merge commit |
+
+- The open release is the lowest `release/X.Y.Z` that is newer than the latest tag. Without one, the flow creates it from `main`: the next minor version, or the next patch for a fix. After `v1.1.0` that is `release/1.2.0` or `release/1.1.1`. For another version, such as a new major, create the branch yourself first.
+- A branch that already has an open pull request keeps it.
+- A merged pull request titled `release: vA.B.C` or `release: vN` uses that version for the tag instead of the name of the branch.
+- The tag run fails, and changes nothing, when the version exists on another commit or is not newer than the latest tag.
+
+Allow GitHub Actions to create pull requests once, in Settings, Actions, General, Workflow permissions. In an organization, allow it there first.
+
+GitHub holds the checks of a pull request that `GITHUB_TOKEN` opened until a person clicks Approve workflows to run. To start them without the click, save the secret `FLOW_TOKEN` with a token of a GitHub App or a fine-grained personal token that has write access to contents and pull requests. Without the secret everything else works the same.
+
+The workflow does not merge, does not move or delete tags and does not check out code of the caller. To make tags permanent, add a ruleset for `v*` that blocks updates and deletions.

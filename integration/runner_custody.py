@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -25,7 +26,7 @@ def context(env, event, revision, tree):
             or env["GITHUB_WORKFLOW_REF"].split("@")[0] != "flowaxis-dev/core/.github/workflows/check.yml"
             or env["GITHUB_REF"] != f"refs/pull/{pr['number']}/merge"
             or pr["head"]["repo"]["id"] != REPO or pr["base"]["repo"]["id"] != REPO
-            or pr["base"]["ref"] not in ("release/0.1.0", "main")
+            or not re.fullmatch(r"main|release/(?:(?:0|[1-9][0-9]*)\.){2}(?:0|[1-9][0-9]*)", pr["base"]["ref"])
             or env["RUNNER_ENVIRONMENT"] != "github-hosted"
             or revision != env["REVIEWED_SHA"]):
         raise ValueError("unapproved runner context")
