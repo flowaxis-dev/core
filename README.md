@@ -42,4 +42,4 @@ Delivery validation belongs to the consumer repository owner. Each consumer runs
 
 ## Target helper
 
-`.github/workflows/target.yml` validates the caller's `pipeline.yaml` and returns the account, region, function and role names of `prod` or `hom` for the `cloud-aws` and `iac-opentofu` workflows. It has no credentials. Lambda only. When HOM is disabled it returns `enabled=false` and no target, so the dependent jobs are skipped. `roles.deploy` is still required by the schema and is not returned: those workflows change aliases in Apply.
+`.github/workflows/target.yml` reads the caller's `pipeline.yaml` with `schema: v2` and one action, `lambda-deploy`, `terraform-plan` or `terraform`. The branch decides the environment: `main` is `prod` and `release/**` is `sandbox`. It returns the account, region, prefix, function and operation for the `cloud-aws` and `iac-opentofu` workflows. It has no credentials. Lambda with OpenTofu only. When `sandbox` is disabled it returns `enabled=false` and no target, so the dependent jobs are skipped. See [delivery with `pipeline.yaml` v2](docs/pipeline-v2.md) for the setup, the example and the migration.

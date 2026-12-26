@@ -114,4 +114,53 @@ class ContractTests(unittest.TestCase):
         with self.assertRaises(yaml.YAMLError): v.validate(self.raw.replace(b"false", b"!!bool false"))
 
 
+class ContractV2Tests(unittest.TestCase):
+    def setUp(self):
+        self.raw = (ROOT / "examples/delivery/pipeline.yaml").read_bytes()
+        self.data = yaml.safe_load(self.raw)
+
+    def check(self):
+        return v.validate(yaml.safe_dump(self.data).encode())
+
+    def test_example(self):
+        self.assertEqual(set(self.check()["aws"]), {"prefix", "sandbox", "prod"})
+
+    def test_destroy_is_an_optional_boolean(self):
+        del self.data["infra"]["destroy"]
+        self.check()
+        self.data["infra"]["destroy"] = "true"
+        with self.assertRaises(ValidationError): self.check()
+
+    def test_only_prod(self):
+        self.data["aws"]["sandbox"] = {"enabled": False}
+        self.check()
+
+    def test_removed_keys(self):
+        for change in ({"hom": {"enabled": False}}, {"roles": {}}):
+            with self.subTest(change), self.assertRaises(ValidationError):
+                self.data = yaml.safe_load(self.raw)
+                self.data["aws"].update(change)
+                self.check()
+        self.data = yaml.safe_load(self.raw)
+        self.data["aws"]["prod"]["roles"] = {"plan": "other"}
+        with self.assertRaises(ValidationError): self.check()
+
+    def test_required_keys(self):
+        for key in ("prefix", "sandbox", "prod"):
+            with self.subTest(key), self.assertRaises(ValidationError):
+                self.data = yaml.safe_load(self.raw)
+                del self.data["aws"][key]
+                self.check()
+
+    def test_separate_accounts(self):
+        self.data["aws"]["sandbox"]["account"] = self.data["aws"]["prod"]["account"]
+        with self.assertRaisesRegex(ValueError, "separate accounts"): self.check()
+
+    def test_unknown_versions(self):
+        for version in ("v3", 2, None, ["v2"]):
+            with self.subTest(version), self.assertRaises(ValidationError):
+                self.data["schema"] = version
+                self.check()
+
+
 if __name__ == "__main__": unittest.main()
