@@ -38,6 +38,14 @@ class RunnerTests(unittest.TestCase):
         for key in self.env:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 self.resolve(**{key: "wrong"})
+        base = self.event["pull_request"]["base"]
+        for ref in ("main", "release/2.10.0"):
+            base["ref"] = ref
+            self.assertEqual(self.resolve(), self.origin)
+        for ref in ("release/2.1", "release/02.1.0", "release/2.1.0/x", "xmain", "feature/x"):
+            base["ref"] = ref
+            self.assertRaises(ValueError, self.resolve)
+        base["ref"] = "main"
         self.event["pull_request"]["head"]["repo"]["id"] += 1
         self.assertRaises(ValueError, self.resolve)
 
@@ -74,12 +82,12 @@ class RunnerTests(unittest.TestCase):
         caller = yaml.safe_load((workflows / "check.yml").read_bytes())["jobs"]
         self.assertIn("custody", caller["flowaxis-merge"]["needs"])
         self.assertEqual(caller["custody"]["uses"],
-                         "flowaxis-dev/core/.github/workflows/custody.yml@v1")
+                         "flowaxis-dev/core/.github/workflows/custody.yml@b8b74fde1c4914eee5b73ef7bf580d1682a19b39")
         workflow = yaml.safe_load((workflows / "custody.yml").read_bytes())
         jobs = workflow["jobs"]
         self.assertEqual(workflow["permissions"], {"contents": "read"})
         self.assertEqual(jobs["relay"]["permissions"], {})
-        self.assertEqual(workflow["env"]["REVIEWED_SHA"], "b9b72e6d86b9d1e7acfaf684223102d1a444657e")
+        self.assertEqual(workflow["env"]["REVIEWED_SHA"], "a001b236348a5f3c6766daa2e4561a076355821f")
         for name in ("issuer", "receive"):
             job = jobs[name]
             self.assertNotIn("permissions", job)

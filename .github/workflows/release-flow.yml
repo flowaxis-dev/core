@@ -1,0 +1,16 @@
+name: Release flow
+on:
+  push:
+    branches: ['feature/**', 'dev/**', 'fix/**', fix, 'release/**']
+  pull_request:
+    types: [closed]
+    branches: [main]
+permissions: {}
+jobs:
+  flow:
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/flow.yml
+    secrets:
+      FLOW_TOKEN: ${{ secrets.FLOW_TOKEN }}
