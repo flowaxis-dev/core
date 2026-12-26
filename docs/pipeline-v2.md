@@ -40,7 +40,7 @@ Use `core` at `v2` for `feature.yml` too, because `v1` does not know this schema
 
    Every OIDC trust that expects `repo:<org>/<repo>:...` from this repository stops working from that moment. Do it only in application repositories: the one that manages `<Prefix>-access` keeps the default.
 3. **Remove `roles`** and set `aws.prefix`, `schema: v2` and `sandbox`.
-4. **If the repository already delivers**, follow [Migrate to v8](https://github.com/flowaxis-dev/bootstrap/blob/main/cfn/README.md#migrate-to-v8) for the state before the first run.
+4. **If the repository already delivers**, follow [Migrate to v8](https://github.com/flowaxis-dev/bootstrap/blob/main/cfn/README.md#migrate-to-v8) for the state before the first run. Wait for the confirmation described in [Status](#status) before you copy any state.
 
 The first deploy of a function must be `lambda-deploy`, because before it there is no ZIP in the state.
 
@@ -57,4 +57,4 @@ Before each change, a step of the FlowAxis workflow compares the plan with the r
 
 ## Status
 
-Not run in a real account. AWS documents the subject as a policy variable, and that is the first thing to confirm, with an empty bucket and before any state moves.
+Not run in a real account. AWS documents the subject as a policy variable, and that is the first thing to confirm, with an empty bucket. Do not migrate any state before that.
