@@ -1,0 +1,12 @@
+# Copy to .github/workflows/release-tag.yml. Merging release/X.Y.Z into main creates the tag vX.Y.Z.
+name: Release tag
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+permissions: {}
+jobs:
+  tag:
+    permissions:
+      contents: write
+    uses: flowaxis-dev/core/.github/workflows/tag.yml@v2.1.0

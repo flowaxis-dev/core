@@ -15,7 +15,9 @@ A repository has two GitHub environments, `sandbox` and `prod`, and one workflow
 
 There is no approval step. The merge into the branch is the decision, so `infra.destroy: true` reaches `prod` only after a merge into `main`. While it is true, `lambda-deploy` stops before publishing and `terraform-plan` says at the top that the next `terraform` destroys.
 
-Copy [`examples/delivery/pipeline.yaml`](../examples/delivery/pipeline.yaml) and [`examples/delivery/workflow.yml`](../examples/delivery/workflow.yml).
+Copy [`examples/delivery/pipeline.yaml`](../examples/delivery/pipeline.yaml), [`examples/delivery/workflow.yml`](../examples/delivery/workflow.yml) and [`examples/delivery/release-tag.yml`](../examples/delivery/release-tag.yml).
+
+The last one creates the tag `vX.Y.Z` when `release/X.Y.Z` is merged into `main`. The tag marks the merged version and does not deploy it: `prod` still changes only when someone runs an action from `main`. See [release tags](../README.md#release-tags).
 
 ## What changes from v1
 

@@ -287,3 +287,7 @@ The schema accepts `aws.hom.enabled: false` together with a complete target. Par
 ## 2026-12-26 - pipeline.yaml v2
 
 New contract `contracts/pipeline-v2.schema.json`: `sandbox` instead of `hom`, `aws.prefix` instead of `roles`, and an optional `infra.destroy`. The `v1` schema did not change. `target.yml` now takes an action, decides the environment by the branch and requires `v2`. Its input `environment` and its role outputs, published in `v1.1.0`, are gone: callers of that tag keep working, and `v2` is a new major. `examples/delivery` has the file and the caller workflow, and a test compares the caller with the outputs of `target.yml`. Contract, target and workflow tests pass locally. The workflows were not run and nothing touched AWS.
+
+## 2026-12-26 - Automatic release tags
+
+New `tag.yml` and `tools/release_tag.py`, asked by the owner for FlowAxis and for the consumers. A merge of `release/X.Y.Z` into `main` creates the version tag. Core calls it from `release-tag.yml` and `examples/delivery/release-tag.yml` is the copy for consumers. Unit tests cover the version, forks, reruns, used and older versions and the command line with a stub of `gh`. The workflow has not run yet: the first run is the merge of `v2.1.0`.

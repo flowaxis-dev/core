@@ -43,3 +43,13 @@ Delivery validation belongs to the consumer repository owner. Each consumer runs
 ## Target helper
 
 `.github/workflows/target.yml` reads the caller's `pipeline.yaml` with `schema: v2` and one action, `lambda-deploy`, `terraform-plan` or `terraform`. The branch decides the environment: `main` is `prod` and `release/**` is `sandbox`. It returns the account, region, prefix, function and operation for the `cloud-aws` and `iac-opentofu` workflows. It has no credentials. Lambda with OpenTofu only. When `sandbox` is disabled it returns `enabled=false` and no target, so the dependent jobs are skipped. See [delivery with `pipeline.yaml` v2](docs/pipeline-v2.md) for the setup, the example and the migration.
+
+## Release tags
+
+`.github/workflows/tag.yml` creates the version tag when a pull request from `release/X.Y.Z` is merged into `main`. The merge is the approval, so there is no other step. Copy [`examples/delivery/release-tag.yml`](examples/delivery/release-tag.yml) to `.github/workflows/`.
+
+- The tag is `vX.Y.Z`, from the name of the branch, on the merge commit.
+- A pull request titled `release: vA.B.C` or `release: vN` uses that version instead. The FlowAxis repositories use this, because they keep one release branch.
+- The run fails, and changes nothing, when the version exists on another commit or is not newer than the latest tag. Start the next version in a new branch `release/X.Y.Z`.
+
+The workflow does not move or delete tags, does not check out code of the caller and starts no other workflow. To make tags permanent, add a ruleset for `v*` that blocks updates and deletions.

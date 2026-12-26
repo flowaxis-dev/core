@@ -57,3 +57,5 @@ F7 integrated on 2026-12-21. The protected-lambda rehearsal was retired on 2026-
 - Configured but disabled HOM and the `target.yml` helper in review. Published in `v1.1.0`. The next item replaces it in `v2`.
 
 - `pipeline.yaml` v2 in review: `sandbox` and `prod` by branch, three actions, `infra.destroy` and no roles. Next: tag as `v2` together with `bootstrap` `v8`, `cloud-aws` `v7` and `iac-opentofu` `v3`, then confirm the subject by repository ID in a real account.
+
+- Automatic release tags in review. Next: confirm the first run with `v2.1.0`, then call `tag.yml` from `bootstrap`, `cloud-aws` and `iac-opentofu`.

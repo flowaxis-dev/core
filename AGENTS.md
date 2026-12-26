@@ -5,7 +5,7 @@
 - Before hosted Lambda reuse, require the original build upload ID and digest, preview provenance and unchanged app/go.mod and app/go.sum. Missing evidence blocks selection. Keep the runtime pin and the public fixture separate from the external EC2 pilot.
 
 - `pipeline.yaml` describes the application, not the orchestration or permissions. Major contracts remain backward compatible after publication.
-- Keep Feature, Release and Main as the three public entrypoints. `target.yml` is a credential-free helper for callers of the cloud and IaC workflows, not a fourth pipeline. Use static, allowlisted adapter references; never execute arbitrary YAML as shell code. No AWS credentials on Feature.
+- Keep Feature, Release and Main as the three public entrypoints. `target.yml` is a credential-free helper for callers of the cloud and IaC workflows, not a fourth pipeline. `tag.yml` is the only workflow with `contents: write`: it creates one version tag after a release was merged into main and never runs code of the caller. Use static, allowlisted adapter references; never execute arbitrary YAML as shell code. No AWS credentials on Feature.
 - Mandatory checks fail closed; only explicitly inapplicable jobs may be skipped. Main and release branches require PRs. No automatic merge, bypass or infrastructure changes without authorization.
 - Use ephemeral runners, least privilege, OIDC, immutable artifact digests and exact-plan apply. Treat PR code and build inputs as untrusted. Preserve environment isolation and prevent stale revisions from deploying.
 - Public examples use synthetic account IDs only. Never log state, private plan content, secrets or credentials.
