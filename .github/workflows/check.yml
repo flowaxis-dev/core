@@ -22,6 +22,7 @@ jobs:
       - run: |
           python tools/validate_pipeline.py examples/aws-lambda/pipeline.yaml
           python tools/validate_pipeline.py examples/aws-ecs/pipeline.yaml
+          python tools/validate_pipeline.py examples/delivery/pipeline.yaml
   lambda-feature:
     name: integration (examples/aws-lambda)
     if: startsWith(github.base_ref, 'release/')

@@ -54,4 +54,6 @@ F7 integrated on 2026-12-21. The protected-lambda rehearsal was retired on 2026-
 
 - Feature caches the validated pipeline.yaml, Go modules and the test compile cache. Billed minutes on private consumers depend on job count, which did not change.
 
-- Configured but disabled HOM and the `target.yml` helper in review. Next: tag as `v2` after merge and qualify it from one private consumer.
+- Configured but disabled HOM and the `target.yml` helper in review. Published in `v1.1.0`. The next item replaces it in `v2`.
+
+- `pipeline.yaml` v2 in review: `sandbox` and `prod` by branch, three actions, `infra.destroy` and no roles. Next: tag as `v2` together with `bootstrap` `v8`, `cloud-aws` `v7` and `iac-opentofu` `v3`, then confirm the subject by repository ID in a real account.

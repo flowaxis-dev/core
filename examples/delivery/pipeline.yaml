@@ -1,0 +1,44 @@
+schema: v2
+project:
+  name: example-api
+runtime:
+  language: go
+  version: "1.27.5"
+build:
+  working-directory: app
+  output: bootstrap
+  parameters: ["-trimpath", "-ldflags=-w -s"]
+  env:
+    CGO_ENABLED: "0"
+    GOOS: linux
+    GOARCH: arm64
+test:
+  parameters: ["-v", "./..."]
+  report: json
+  coverage: true
+artifact:
+  type: zip
+infra:
+  engine: opentofu
+  version: "1.11.8"
+  working-directory: infra
+  # false: the terraform action plans and applies. true: it plans and destroys.
+  destroy: false
+deployment:
+  provider: aws
+  service: lambda
+aws:
+  # Prefix of the <Prefix>-access stack in both accounts.
+  prefix: fx
+  # Use only "enabled: false" here if there is no sandbox account.
+  sandbox:
+    enabled: true
+    account: "111111111111"
+    region: us-east-1
+    lambda:
+      function-name: example-api
+  prod:
+    account: "222222222222"
+    region: us-east-1
+    lambda:
+      function-name: example-api
