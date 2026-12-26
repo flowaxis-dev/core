@@ -52,12 +52,16 @@ Delivery validation belongs to the consumer repository owner. Each consumer runs
 
 | What happens | What the flow does |
 | --- | --- |
-| Push to `feature/**`, `dev/**`, `fix/**` or `fix` | Opens the pull request into the open release |
+| Push to `feature/**`, `feat/**`, `dev/**`, `fix/**`, `fix`, `chore/**` or `claude/**` | Opens the pull request into the open release, and creates that release when there is none |
+| The same with `aws.sandbox` off in `pipeline.yaml` | Opens the pull request into `main`, with no release and no tag |
+| Pull request from one of these branches into `main`, with an active sandbox | Changes its base to the open release |
 | Push to `release/X.Y.Z`, which includes the merge of a feature | Opens the pull request into `main`, titled `release: vX.Y.Z` |
 | Merge of `release/X.Y.Z` into `main` | Creates the tag `vX.Y.Z` on the merge commit |
 
 - The open release is the lowest `release/X.Y.Z` that is newer than the latest tag. Without one, the flow creates it from `main`: the next minor version, or the next patch for a fix. After `v1.1.0` that is `release/1.2.0` or `release/1.1.1`. For another version, such as a new major, create the branch yourself first.
-- A branch that already has an open pull request keeps it.
+- The flow reads `pipeline.yaml` from the pushed branch. A repository without the file always uses a release and keeps its pull requests as they are. With an invalid file the run fails and creates nothing.
+- A branch that already has an open pull request keeps it. If the flow opened one into the release and a person then opens another into `main`, the flow closes its own and points the other at the release.
+- An urgent fix joins the open release. To deliver it first, create by hand a release lower than the open one and newer than the latest tag.
 - A merged pull request titled `release: vA.B.C` or `release: vN` uses that version for the tag instead of the name of the branch.
 - The tag run fails, and changes nothing, when the version exists on another commit or is not newer than the latest tag.
 

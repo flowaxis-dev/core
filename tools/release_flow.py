@@ -1,4 +1,5 @@
 """Open the pull requests of the flow: feature to release/X.Y.Z, then release/X.Y.Z to main. It never merges."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,8 @@ if __package__:
 else:
     from release_tag import BRANCH, Refused, api, version, versions
 
-CHANGE = re.compile(r"(?:feature|dev|fix)/.+|fix")
+CHANGE = re.compile(r"(?:feature|feat|dev|fix|chore|claude)/.+|fix")
+OPENED = "Opened by the FlowAxis flow."
 HINT = (". Allow GitHub Actions to create pull requests in the Actions settings of the organization and the repository, "
         "or set the secret FLOW_TOKEN")
 
@@ -34,6 +36,24 @@ class Repository:
     def latest(self):
         return max(versions(self.name, self.call).values(), default=None)
 
+    def sandbox(self, branch):
+        """Whether pipeline.yaml on the branch has an active sandbox. None without the file, as in a library."""
+        try:
+            found = json.loads(self.get(f"contents/pipeline.yaml?ref={quote(branch, safe='')}"))
+        except Refused as reason:
+            if "HTTP 404" in str(reason):
+                return None
+            raise
+        try:
+            if __package__:
+                from tools.validate_pipeline import validate
+            else:
+                from validate_pipeline import validate
+            aws = validate(base64.b64decode(found["content"]))["aws"]
+        except Exception:  # never quote the configuration
+            raise Refused("pipeline.yaml is invalid, so no release or pull request was created") from None
+        return (aws["sandbox"] if "sandbox" in aws else aws["hom"]).get("enabled") is not False
+
     def open_release(self, branch):
         """The lowest release that is newer than the latest tag. Without one, the next version starts from main."""
         latest = self.latest()
@@ -51,10 +71,28 @@ class Repository:
         return name
 
     def waiting(self, head):
-        """The open pull request of the branch, in words."""
+        """The open pull requests of the branch."""
         owner = self.name.partition("/")[0]
-        found = json.loads(self.get(f"pulls?state=open&head={quote(owner + ':' + head, safe='')}"))
-        return found and f"{head} already has pull request #{found[0]['number']} into {found[0]['base']['ref']}"
+        return json.loads(self.get(f"pulls?state=open&head={quote(owner + ':' + head, safe='')}"))
+
+    def edit_pull(self, number, field, value):
+        self.call("-X", "PATCH", f"repos/{self.name}/pulls/{number}", "-f", f"{field}={value}")
+
+    def redirect(self, head, pulls):
+        """Point the pull request into main at the open release. GitHub accepts one per base, so the one of the flow gives way."""
+        direct = next(pull for pull in pulls if pull["base"]["ref"] == "main")
+        base = self.open_release(head)
+        if not self.ahead(base, head):
+            return f"{head} has nothing that {base} does not have, so pull request #{direct['number']} stays into main"
+        done = f"Pull request #{direct['number']} of {head} now goes into {base} instead of main, because the sandbox is active"
+        for other in pulls:
+            if other["base"]["ref"] == base:
+                if not (other["body"] or "").startswith(OPENED):
+                    return f"{head} has pull request #{other['number']} into {base} and #{direct['number']} into main. Close one of them"
+                self.edit_pull(other["number"], "state", "closed")
+                done += f". Closed #{other['number']}, which the flow had opened for the same branch"
+        self.edit_pull(direct["number"], "base", base)
+        return done
 
     def open_pull(self, head, base, title, body):
         try:
@@ -66,27 +104,40 @@ class Repository:
 
 
 def advance(event, repository):
-    """The step that follows a push. Returns what was done."""
-    if event.get("deleted") or not event["ref"].startswith("refs/heads/"):
+    """The step that follows a push or a new pull request. Returns what was done."""
+    pull = event.get("pull_request")
+    if pull:
+        if (pull["head"]["repo"] or {}).get("id") != pull["base"]["repo"]["id"]:
+            return "A pull request of a fork stays as it is"
+        head = pull["head"]["ref"]
+    elif event.get("deleted") or not event["ref"].startswith("refs/heads/"):
         return "Nothing to do"
-    head = event["ref"].removeprefix("refs/heads/")
+    else:
+        head = event["ref"].removeprefix("refs/heads/")
     release = BRANCH.fullmatch(head)
     if not release and not CHANGE.fullmatch(head):
-        return f"{head} is not feature/**, dev/**, fix/** or release/X.Y.Z"
+        return f"{head} is not feature/**, feat/**, dev/**, fix/**, chore/**, claude/** or release/X.Y.Z"
     if not repository.ahead("main", head):
         return f"{head} has nothing that main does not have"
-    if waiting := repository.waiting(head):
-        return waiting
+    pulls = repository.waiting(head)
+    if pulls:
+        if not release and any(found["base"]["ref"] == "main" for found in pulls) and repository.sandbox(head):
+            return repository.redirect(head, pulls)
+        return f"{head} already has pull request #{pulls[0]['number']} into {pulls[0]['base']['ref']}"
+    if pull:
+        return f"The pull request of {head} is not open anymore"
     if release:
         tag, latest = "v" + release[1], repository.latest()
         if latest and version(tag) <= latest:
             return f"{head} is not newer than the latest tag, so it has no pull request into main"
-        return repository.open_pull(head, "main", f"release: {tag}", f"Opened by the FlowAxis flow. The merge creates the tag `{tag}`.")
+        return repository.open_pull(head, "main", f"release: {tag}", f"{OPENED} The merge creates the tag `{tag}`.")
+    title = ((event.get("head_commit") or {}).get("message") or head).strip().splitlines()[0][:120]
+    if repository.sandbox(head) is False:
+        return repository.open_pull(head, "main", title, f"{OPENED} The sandbox is not active, so there is no release and no tag.")
     base = repository.open_release(head)
     if not repository.ahead(base, head):
         return f"{head} has nothing that {base} does not have"
-    title = ((event.get("head_commit") or {}).get("message") or head).strip().splitlines()[0][:120]
-    return repository.open_pull(head, base, title, f"Opened by the FlowAxis flow. After the merge, `{base}` gets a pull request into `main`.")
+    return repository.open_pull(head, base, title, f"{OPENED} After the merge, `{base}` gets a pull request into `main`.")
 
 
 def main():

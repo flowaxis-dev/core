@@ -1,11 +1,12 @@
-# Copy to .github/workflows/release-flow.yml. A push to feature/** opens the pull request into release/X.Y.Z, a push to
+# Copy to .github/workflows/release-flow.yml. A push to feature/** opens the pull request into release/X.Y.Z, which is
+# created when it does not exist. With aws.sandbox off in pipeline.yaml, it goes straight into main. A push to
 # release/X.Y.Z opens the one into main, and the merge into main creates the tag vX.Y.Z.
 name: Release flow
 on:
   push:
-    branches: ['feature/**', 'dev/**', 'fix/**', fix, 'release/**']
+    branches: ['feature/**', 'feat/**', 'dev/**', 'fix/**', fix, 'chore/**', 'claude/**', 'release/**']
   pull_request:
-    types: [closed]
+    types: [opened, reopened, closed]
     branches: [main]
 permissions: {}
 jobs:
@@ -13,6 +14,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: flowaxis-dev/core/.github/workflows/flow.yml@v2.1.0
+    uses: flowaxis-dev/core/.github/workflows/flow.yml@v2.2.0
     secrets:
       FLOW_TOKEN: ${{ secrets.FLOW_TOKEN }}
