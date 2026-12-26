@@ -42,4 +42,6 @@ Delivery validation belongs to the consumer repository owner. Each consumer runs
 
 ## Target helper
 
+> **Not tested in AWS.** The separation by `repository_id:<ID>` is documented by AWS and was only modelled offline here. Do not migrate any state to the new key before confirming, in a real account, that a repository reaches its own key and is refused on the key of another.
+
 `.github/workflows/target.yml` reads the caller's `pipeline.yaml` with `schema: v2` and one action, `lambda-deploy`, `terraform-plan` or `terraform`. The branch decides the environment: `main` is `prod` and `release/**` is `sandbox`. It returns the account, region, prefix, function and operation for the `cloud-aws` and `iac-opentofu` workflows. It has no credentials. Lambda with OpenTofu only. When `sandbox` is disabled it returns `enabled=false` and no target, so the dependent jobs are skipped. See [delivery with `pipeline.yaml` v2](docs/pipeline-v2.md) for the setup, the example and the migration.
