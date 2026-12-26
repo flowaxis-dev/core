@@ -87,7 +87,7 @@ class RunnerTests(unittest.TestCase):
         jobs = workflow["jobs"]
         self.assertEqual(workflow["permissions"], {"contents": "read"})
         self.assertEqual(jobs["relay"]["permissions"], {})
-        self.assertEqual(workflow["env"]["REVIEWED_SHA"], "b9b72e6d86b9d1e7acfaf684223102d1a444657e")
+        self.assertEqual(workflow["env"]["REVIEWED_SHA"], "a001b236348a5f3c6766daa2e4561a076355821f")
         for name in ("issuer", "receive"):
             job = jobs[name]
             self.assertNotIn("permissions", job)
