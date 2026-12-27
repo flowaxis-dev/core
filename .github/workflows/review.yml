@@ -11,11 +11,15 @@ jobs:
       - name: Require the integrated PR candidate and an eligible route
         env:
           SOURCE: ${{ github.event.pull_request.head.repo.full_name }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           [[ "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_REF" =~ ^refs/pull/[0-9]+/merge$ ]]
           version='^release/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
           if [[ "$GITHUB_BASE_REF" == main ]]; then
             [[ "$SOURCE" == "$GITHUB_REPOSITORY" && "$GITHUB_HEAD_REF" =~ $version ]]
+          elif [[ "$GITHUB_HEAD_REF" == dependabot/* ]]; then
+            # Only a pull request that Dependabot opened in this repository may use its branch names.
+            [[ "$GITHUB_BASE_REF" =~ $version && "$GITHUB_HEAD_REF" == dependabot/?* && "$SOURCE" == "$GITHUB_REPOSITORY" && "$AUTHOR" == 'dependabot[bot]' ]]
           else
             [[ "$GITHUB_BASE_REF" =~ $version && "$GITHUB_HEAD_REF" =~ ^((feature|feat|dev|fix|chore|claude)/.+|fix)$ ]]
           fi

@@ -61,3 +61,5 @@ F7 integrated on 2026-12-21. The protected-lambda rehearsal was retired on 2026-
 - Automatic pull requests (feature to release, release to main) and release tags in review. Next: confirm the first run with `v2.1.0`, then call `flow.yml` from `bootstrap`, `cloud-aws` and `iac-opentofu`.
 
 - Release branches that follow the sandbox in review: an active sandbox creates the release and redirects pull requests from `main`, an inactive one skips it. Next: tag `v2.2.0`, then update the copy of `release-flow.yml` in the consumers and confirm the first redirect on GitHub.
+
+- Pull requests of Dependabot and GitHub Releases with the notice of a manual UPDATE in review. Next: tag `v2.3.0`, which publishes the first Release, then pass `access-template` in `bootstrap` and confirm the first pull request of Dependabot in a consumer.

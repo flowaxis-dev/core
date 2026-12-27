@@ -17,7 +17,9 @@ There is no approval step. The merge into the branch is the decision, so `infra.
 
 Copy [`examples/delivery/pipeline.yaml`](../examples/delivery/pipeline.yaml), [`examples/delivery/workflow.yml`](../examples/delivery/workflow.yml) and [`examples/delivery/release-flow.yml`](../examples/delivery/release-flow.yml).
 
-The last one opens the pull requests from `feature/**` to `release/X.Y.Z` and from there to `main`, and creates the tag `vX.Y.Z` after the merge into `main`. People only merge. With `aws.sandbox` off, the pull request goes straight to `main` and there is no release or tag. The tag marks the merged version and does not deploy it: `prod` still changes only when someone runs an action from `main`. See [release flow](../README.md#release-flow).
+The last one opens the pull requests from `feature/**` to `release/X.Y.Z` and from there to `main`, and creates the tag `vX.Y.Z` with its GitHub Release after the merge into `main`. People only merge. With `aws.sandbox` off, the pull request goes straight to `main` and there is no release or tag. The tag marks the merged version and does not deploy it: `prod` still changes only when someone runs an action from `main`. See [release flow](../README.md#release-flow).
+
+To hear about new versions of these workflows, copy [`examples/delivery/dependabot.yml`](../examples/delivery/dependabot.yml) to `.github/dependabot.yml`. See [Dependabot](../README.md#dependabot).
 
 ## What changes from v1
 
