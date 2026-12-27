@@ -88,4 +88,6 @@ Allow GitHub Actions to create pull requests once, in Settings, Actions, General
 
 GitHub holds the checks of a pull request that `GITHUB_TOKEN` opened until a person clicks Approve workflows to run. To start them without the click, save the secret `FLOW_TOKEN` with a token of a GitHub App or a fine-grained personal token that has write access to contents and pull requests. Without the secret everything else works the same.
 
-The workflow does not merge, does not move or delete tags and does not check out code of the caller. To make tags permanent, add a ruleset for `v*` that blocks updates and deletions.
+The workflow does not merge, does not enable auto-merge, does not move or delete tags and does not check out code of the caller. To make tags permanent, add a ruleset for `v*` that blocks updates and deletions.
+
+If a ruleset requires status checks on `release/*`, select "Do not require status checks on creation", or the flow may not be able to create the branch. You can enable auto-merge on a pull request yourself. Do not let a workflow enable it with `GITHUB_TOKEN`: that merge starts no workflow, so the version gets no tag.
