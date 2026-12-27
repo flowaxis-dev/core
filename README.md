@@ -36,8 +36,6 @@ The [F5 integration test](docs/delivery-simulation.md) exercises synthetic OIDC,
 
 See [v1 compatibility, merge review and provenance](docs/governance.md) and [pilot prerequisites](docs/pilot-readiness.md). The immutable major reference is `v1`; later changes ship as a new major.
 
-The [independent Lambda ZIP receiver](docs/custody.md#independent-actions-receiver) runs on the same internal release PR in a separate workflow. Review both Library checks and Lambda ZIP handoff for the same candidate.
-
 Delivery validation belongs to the consumer repository owner. Each consumer runs Feature, Release and Main from its own `pipeline.yaml`: build, tests, artifact validation and IaC validation run on that repository's candidate. Core no longer keeps a push rehearsal that reuses its own original Lambda ZIP across protected branches or PR revisions.
 
 ## Target helper

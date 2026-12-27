@@ -1,6 +1,6 @@
 # AGENTS.md
 
-- For v1 review, compare contracts/compatibility.json with the exact release-target fixtures and preview records. Keep external pilots separate. Check Lambda ZIP handoff independently of flowaxis-merge and never infer publication approval from CI.
+- For v1 review, compare contracts/compatibility.json with the exact release-target fixtures and preview records. Keep external pilots separate. Never infer publication approval from CI.
 
 - Before hosted Lambda reuse, require the original build upload ID and digest, preview provenance and unchanged app/go.mod and app/go.sum. Missing evidence blocks selection. Keep the runtime pin and the public fixture separate from the external EC2 pilot.
 
@@ -94,7 +94,5 @@ Keep the Lambda Feature result separate from matrix outputs. Derive Go phases an
 For Go ZIP retention, read docs/custody.md and reuse offline.go_zip with a separately pinned witness. Derive candidate expectations from Git and reviewed run metadata. Keep archive controls and signing outside CI. Never renew a consumed observation or accept a rerun as a new receiver.
 
 Only same-repository Core release PRs may upload the public Lambda ZIP. Keep the raw file scoped to its run and attempt, with seven-day Actions retention. Validate against Feature before sealing. Never rebuild on a failed transfer or upload consumer outputs.
-
-Keep receive-lambda.yml independent of check.yml. Require both successful runs for the same internal release candidate. Preserve read-only permissions, first attempts, exact artifact ID and Feature verification. Do not use workflow_run with elevated privileges, dispatches, a latest-run lookup or a rebuild fallback.
 
 Delivery validation belongs to the consumer repository owner. Each consumer runs Feature, Release and Main from its own `pipeline.yaml`: build, tests, artifact validation and IaC validation run on that repository's candidate. Core no longer keeps a push rehearsal that reuses its own original Lambda ZIP across protected branches or PR revisions. Do not reintroduce cross-revision or protected-push ZIP reuse.

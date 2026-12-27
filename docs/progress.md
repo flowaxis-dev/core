@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## Lambda ZIP handoff retired
+
+At the owner's request, `receive-lambda.yml`, `offline/hosted_zip.py` and their tests were removed. The check accepted only the first attempt of a run, so it failed in every pull request that the flow opened and a person released. It was outside `flowaxis-merge` and no delivery used it. The delivery simulation still takes the ZIP that Feature built, and `lambda-publish.yml` of `cloud-aws` still checks the digest of a real one. Older entries below describe the removed check.
+
 ## Release branches follow the sandbox
 
 `release_flow.py` reads `aws.sandbox` from `pipeline.yaml` of the pushed branch. Active: it creates the release when there is none and points a pull request into `main` at it. Inactive: the pull request goes into `main`. Without the file, as in the FlowAxis libraries, nothing changed. Verified by unit tests with a simulated GitHub. The redirect has not run on GitHub yet, and consumers get it after `v2.2.0` and a new copy of `release-flow.yml`.
