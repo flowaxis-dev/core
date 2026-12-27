@@ -53,6 +53,9 @@ def prepare(root, branch, cache=None, base=""):
     sandbox = (aws["sandbox"] if "sandbox" in aws else aws["hom"]).get("enabled") is not False
     if base == "main" and sandbox:
         raise ValueError("an active sandbox goes through a release")
+    # A site is built as in the environment that it reaches next.
+    target = aws["sandbox"] if "sandbox" in aws and sandbox else aws["prod"]
+    build_env = target.get("static-site", {}).get("build-env", {})
     language = data["runtime"]["language"]
     if not supported_profile(data):
         raise ValueError("unsupported adapter version")
@@ -77,7 +80,7 @@ def prepare(root, branch, cache=None, base=""):
         locks = {name: digest(root / name) for name in ("app/handler.py", "infra/main.tf")}
     return {"service": data["deployment"]["service"], "language": language, "engine": data["infra"]["engine"], "build": data["build"], "test": data["test"], "infra": infra,
             "kind": kind, "arch": data["build"].get("env", {}).get("GOARCH", "amd64"),
-            "config": digest(config), "locks": locks, "sandbox": sandbox}
+            "config": digest(config), "locks": locks, "sandbox": sandbox, "build-env": build_env}
 
 
 if __name__ == "__main__":

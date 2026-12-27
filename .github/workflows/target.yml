@@ -33,6 +33,9 @@ on:
         value: ${{ jobs.target.outputs.app-directory }}
       output-directory:
         value: ${{ jobs.target.outputs.output-directory }}
+      build-env:
+        description: JSON object with the variables PUBLIC_* of the environment, for npm run build of a static site
+        value: ${{ jobs.target.outputs.build-env }}
       infra-directory:
         value: ${{ jobs.target.outputs.infra-directory }}
       destroy:
@@ -60,6 +63,7 @@ jobs:
       prefix: ${{ steps.target.outputs.prefix }}
       app-directory: ${{ steps.target.outputs.app-directory }}
       output-directory: ${{ steps.target.outputs.output-directory }}
+      build-env: ${{ steps.target.outputs.build-env }}
       infra-directory: ${{ steps.target.outputs.infra-directory }}
       destroy: ${{ steps.target.outputs.destroy }}
       publish: ${{ steps.target.outputs.publish }}

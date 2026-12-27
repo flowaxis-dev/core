@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import re
@@ -65,6 +66,18 @@ class TargetTests(unittest.TestCase):
         for action in ("site-deploy", "site-rollback"):
             with self.assertRaisesRegex(ValueError, "nothing was published"):
                 self.resolve(action=action)
+
+    def test_each_environment_has_its_own_build_variables(self):
+        self.assertEqual(self.resolve()["build-env"], "{}")  # a function has none
+        self.data = yaml.safe_load(SITE.read_bytes())
+        for ref, address in ((RELEASE, "https://sandbox.example.com"), (MAIN, "https://www.example.com")):
+            self.assertEqual(json.loads(self.resolve(ref)["build-env"]), {"PUBLIC_SITE_URL": address})
+        self.data["aws"]["prod"]["static-site"]["build-env"] = {"PUBLIC_B": "\u00e9 $(x) \"'", "PUBLIC_A": "1"}
+        found = self.resolve()["build-env"]
+        self.assertEqual(list(json.loads(found).items()), [("PUBLIC_A", "1"), ("PUBLIC_B", "\u00e9 $(x) \"'")])
+        self.assertTrue(found.isascii() and found.isprintable())
+        del self.data["aws"]["prod"]["static-site"]["build-env"]
+        self.assertEqual(self.resolve()["build-env"], "{}")
 
     def test_each_service_has_its_own_actions(self):
         for file, actions in ((EXAMPLE, ("site-deploy", "site-rollback")), (SITE, ("lambda-deploy",))):
@@ -143,6 +156,7 @@ class SiteWorkflowTests(ExampleWorkflowTests):
         jobs = self.jobs["jobs"]
         self.assertIn("/site-publish.yml@", jobs["publish"]["uses"])
         self.assertIn("output-directory", jobs["publish"]["with"])
+        self.assertEqual(jobs["publish"]["with"]["build-env"], "${{ needs.target.outputs.build-env }}")
         for name in ("plan", "deploy"):
             self.assertEqual(jobs[name]["with"]["service"], "${{ needs.target.outputs.service }}")
         self.assertEqual(jobs["deploy"]["with"]["rollback"], "${{ needs.target.outputs.rollback == 'true' }}")

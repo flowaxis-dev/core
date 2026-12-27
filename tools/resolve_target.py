@@ -1,5 +1,6 @@
 """Read one AWS target from pipeline.yaml. The file selects a target; it never authorizes access."""
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -55,6 +56,7 @@ def resolve(raw, ref, action):
             "service": service,
             "app": target["lambda"]["function-name"] if service == "lambda" else target["static-site"]["name"], "project": data["project"]["name"], "prefix": prefix,
             "app-directory": data["build"]["working-directory"], "output-directory": data["build"].get("output", ""), "infra-directory": data["infra"]["working-directory"],
+            "build-env": json.dumps(target.get("static-site", {}).get("build-env", {}), sort_keys=True),
             "destroy": str(destroy).lower(), "publish": str(publish).lower(), "rollback": str(rollback).lower(),
             "operation": "plan" if action == "terraform-plan" else "destroy" if destroy else "apply"}
 

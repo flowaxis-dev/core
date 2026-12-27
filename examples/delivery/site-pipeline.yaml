@@ -32,8 +32,13 @@ aws:
     region: us-east-1
     static-site:
       name: example-web
+      # Optional. Variables PUBLIC_* for npm run build. They end up in public files, so never put a secret here.
+      build-env:
+        PUBLIC_SITE_URL: https://sandbox.example.com
   prod:
     account: "222222222222"
     region: us-east-1
     static-site:
       name: example-web
+      build-env:
+        PUBLIC_SITE_URL: https://www.example.com

@@ -313,3 +313,7 @@ New `flow.yml`, `tools/release_flow.py` and `tools/release_tag.py`, asked by the
 ## 2026-12-27 - Static sites
 
 `pipeline.yaml` v2 accepts `runtime.language: node`, `deployment.service: static-site` and the block `static-site` in each environment. The change is additive: every valid file stays valid, and `v1` did not change. `target.yml` has the actions `site-deploy` and `site-rollback` and the outputs `service`, `output-directory` and `rollback`. It refuses an action of another service. Feature builds and tests a site with `runtime-node`. The major tags of the other repositories are older than sites, so the example workflow names exact versions. Contract, target, workflow and Feature tests pass locally. The workflows were not run, no Angular application was built and nothing touched AWS.
+
+## 2026-12-27 - Build variables of static sites
+
+`aws.<environment>.static-site.build-env` in `pipeline.yaml` v2 lists variables `PUBLIC_*` for `npm run build`. The change is additive and optional. `target.yml` has the new output `build-env`, which the caller passes to `site-publish.yml` of `cloud-aws`, and Feature builds with the values of the next environment. Feature pins the packager of `runtime-node` `v0.3.0`. Contract, target, Feature and workflow tests pass locally. The workflows were not run and nothing touched AWS.

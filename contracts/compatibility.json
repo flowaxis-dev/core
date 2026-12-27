@@ -15,7 +15,7 @@
     "cloud-aws": "04e3164efc2d6c25064c7c9222dc28c818e27a22",
     "runtime-python": "ff36e850e7400fd2dd27cd7d9df5cba92caa04ba",
     "iac-terraform": "v1",
-    "runtime-node": "a34954c66049848aacb1e69ffc2fb0dabe6a0639"
+    "runtime-node": "0116fb6454081dd6b5abb7a59c9fb470287c10b2"
   },
   "entrypoints": {
     "feature": "read-only",
