@@ -301,3 +301,7 @@ The account test of the custom subject was skipped by decision of the owner. The
 ## 2026-12-26 - Automatic release tags
 
 New `flow.yml`, `tools/release_flow.py` and `tools/release_tag.py`, asked by the owner for FlowAxis and for the consumers. A push to a feature opens its pull request into the open release, a push to the release opens the one into `main`, and the merge into `main` creates the version tag. Core calls it from `release-flow.yml` and `examples/delivery/release-flow.yml` is the copy for consumers. Unit tests run the whole path against a stub of `gh`. The custody issuer now accepts every `release/X.Y.Z`, because Core leaves the fixed `release/0.1.0`. No pull request was opened and no tag was created by a real run yet: the first tag is the merge of `v2.1.0`.
+
+## 2026-12-27 - Same branch names in Feature, review and the release flow
+
+`feature.yml` and `review.yml` refused `feat/**`, `chore/**` and `claude/**`, for which `flow.yml` opens pull requests. They now accept the same names, and a test compares the three with the example caller. Feature also accepts a pull request into `main` while `aws.sandbox` is off in `pipeline.yaml`, and still refuses it with an active sandbox. Unit tests pass locally. The workflows were not run.

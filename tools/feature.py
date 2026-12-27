@@ -39,13 +39,17 @@ def supported_profile(config):
             and config["infra"]["version"] == MATRIX["tools"][engine])
 
 
-def prepare(root, branch, cache=None):
+def prepare(root, branch, cache=None, base=""):
     if not DEVELOPMENT.fullmatch(branch):
         raise ValueError("unexpected source branch")
     config = root / "pipeline.yaml"
     if config.is_symlink() or not config.is_file() or config.stat().st_size > 65536:
         raise ValueError("invalid pipeline file")
     data = validated(config, cache)
+    aws = data["aws"]
+    sandbox = (aws["sandbox"] if "sandbox" in aws else aws["hom"]).get("enabled") is not False
+    if base == "main" and sandbox:
+        raise ValueError("an active sandbox goes through a release")
     language = data["runtime"]["language"]
     if not supported_profile(data):
         raise ValueError("unsupported adapter version")
@@ -71,13 +75,14 @@ def prepare(root, branch, cache=None):
         locks = {name: digest(root / name) for name in ("app/handler.py", "infra/main.tf")}
     return {"service": data["deployment"]["service"], "language": language, "engine": data["infra"]["engine"], "build": data["build"], "test": data["test"], "infra": infra,
             "kind": kind, "arch": data["build"].get("env", {}).get("GOARCH", "amd64"),
-            "config": digest(config), "locks": locks}
+            "config": digest(config), "locks": locks, "sandbox": sandbox}
 
 
 if __name__ == "__main__":
     try:
         cache = os.environ.get("CONTRACT_CACHE")
-        result = prepare(Path(sys.argv[1]), os.environ["SOURCE_BRANCH"], Path(cache) if cache else None)
+        result = prepare(Path(sys.argv[1]), os.environ["SOURCE_BRANCH"], Path(cache) if cache else None,
+                         os.environ.get("GITHUB_BASE_REF", ""))
         # A restored entry is data from storage: it must not add output lines.
         if any(c in value for value in result.values() if isinstance(value, str) for c in "\r\n"):
             raise ValueError("multiline output")
