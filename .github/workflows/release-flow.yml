@@ -1,9 +1,9 @@
 name: Release flow
 on:
   push:
-    branches: ['feature/**', 'dev/**', 'fix/**', fix, 'release/**']
+    branches: ['feature/**', 'feat/**', 'dev/**', 'fix/**', fix, 'chore/**', 'claude/**', 'release/**']
   pull_request:
-    types: [closed]
+    types: [opened, reopened, closed]
     branches: [main]
 permissions: {}
 jobs:

@@ -1,5 +1,6 @@
 name: Flow
 # Reusable helper for feature -> release/X.Y.Z -> main -> tag. People merge; this opens the pull requests and creates the tag.
+# With an active sandbox in pipeline.yaml, a pull request into main is pointed at the release.
 # It never merges and never runs or checks out code of the caller.
 on:
   workflow_call:
@@ -10,14 +11,16 @@ on:
 permissions: {}
 jobs:
   pull-request:
-    if: github.event_name == 'push' && !github.event.deleted
+    if: >-
+      (github.event_name == 'push' && !github.event.deleted) ||
+      (github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.head.repo.id == github.repository_id)
     permissions:
       contents: write
       pull-requests: write
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency:
-      group: flow-pull-request-${{ github.repository }}-${{ github.ref }}
+      group: flow-pull-request-${{ github.repository }}-${{ github.head_ref || github.ref_name }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -25,10 +28,16 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      # validate_pipeline.py reads pipeline.yaml of the caller as data, through the API.
+      - run: |
+          python -m pip install --only-binary=:all: --require-hashes -r ci-linux-py312.lock
       - name: Open the next pull request
         env:
           GH_TOKEN: ${{ secrets.FLOW_TOKEN || github.token }}
-        run: python3 -B tools/release_flow.py
+        run: python -B tools/release_flow.py
   tag:
     if: github.event_name == 'pull_request' && github.event.pull_request.merged == true && github.base_ref == 'main' && startsWith(github.head_ref, 'release/')
     permissions:

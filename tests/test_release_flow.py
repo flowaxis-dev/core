@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 from pathlib import Path
@@ -20,7 +21,7 @@ class GitHub:
 
     def __init__(self, tags=(), **branches):
         self.branches = {"main": {0}, **{name.replace("__", "/").replace("_", "."): set(commits) for name, commits in branches.items()}}
-        self.tags, self.pulls, self.refuse = list(tags), [], ""
+        self.tags, self.pulls, self.refuse, self.pipeline = list(tags), [], "", None
 
     def __call__(self, *arguments):
         path = unquote(next(a for a in arguments if a.startswith("repos/"))).removeprefix("repos/acme/api/")
@@ -34,6 +35,12 @@ class GitHub:
         if arguments[0] == "-X":
             if self.refuse:
                 raise Refused(self.refuse)
+            if path.startswith("pulls/"):
+                pull = self.pulls[int(path.removeprefix("pulls/")) - 1]
+                if any(p is not pull and p.get("state") != "closed" and (p["head"], p["base"]) == (pull["head"], fields.get("base")) for p in self.pulls):
+                    raise Refused("A pull request already exists")
+                pull.update(fields)
+                return "{}"
             self.pulls.append(fields)
             return json.dumps({"number": len(self.pulls)})
         if path.startswith("compare/"):
@@ -41,7 +48,12 @@ class GitHub:
             return json.dumps({"ahead_by": len(self.branches[head] - self.branches[base])})
         if path.startswith("pulls?"):
             head = path.partition("head=acme:")[2]
-            return json.dumps([{"number": n, "base": {"ref": p["base"]}} for n, p in enumerate(self.pulls, 1) if p["head"] == head])
+            return json.dumps([{"number": n, "base": {"ref": p["base"]}, "body": p.get("body")} for n, p in enumerate(self.pulls, 1)
+                               if p["head"] == head and p.get("state") != "closed"])
+        if path.startswith("contents/pipeline.yaml?ref="):
+            if self.pipeline is None:
+                raise Refused("GitHub refused the request: gh: Not Found (HTTP 404)")
+            return json.dumps({"content": base64.encodebytes(self.pipeline).decode()})
         if path == "git/ref/heads/main":
             return json.dumps({"object": {"sha": "a" * 40}})
         names = self.tags if path.endswith("tags/v") else [b for b in self.branches if b.startswith("release/")]
@@ -49,6 +61,15 @@ class GitHub:
 
     def push(self, branch, message="feat: add price\n\nmore", **changes):
         return advance({"ref": "refs/heads/" + branch, "head_commit": {"message": message}, **changes}, Repository("acme/api", self))
+
+    def open(self, branch, repo=1):
+        """A person opens a pull request into main."""
+        self.pulls.append({"head": branch, "base": "main", "title": "by hand", "body": "why"})
+        return self.opened(branch, repo)
+
+    def opened(self, branch, repo=1):
+        pull = {"head": {"ref": branch, "repo": {"id": repo}}, "base": {"ref": "main", "repo": {"id": 1}}}
+        return advance({"action": "opened", "pull_request": pull}, Repository("acme/api", self))
 
     def routes(self):
         return [(p["head"], p["base"], p["title"]) for p in self.pulls]
@@ -118,6 +139,84 @@ class FlowTests(unittest.TestCase):
             self.assertEqual((done.returncode, done.stderr, "other is not" in done.stdout), (0, "", True))
 
 
+class SandboxTests(unittest.TestCase):
+    """The example has an active sandbox."""
+
+    def setUp(self):
+        self.on = (ROOT / "examples/delivery/pipeline.yaml").read_bytes()
+        self.off = self.on.replace(b"enabled: true", b"enabled: false")
+        self.assertNotEqual(self.on, self.off)
+
+    def github(self, pipeline, tags=("v1.1.0",), **branches):
+        github = GitHub(tags, **branches)
+        github.pipeline = pipeline
+        return github
+
+    def test_active_creates_the_release_for_every_working_branch(self):
+        for branch in ("feature/x", "feat/x", "dev/x", "chore/x", "claude/x"):
+            github = self.github(self.on)
+            github.branches[branch] = {0, 1}
+            github.push(branch)
+            self.assertEqual(github.routes()[0][:2], (branch, "release/1.2.0"))
+
+    def test_inactive_goes_into_main_without_a_release(self):
+        github = self.github(self.off, feature__x={0, 1})
+        self.assertEqual(github.push("feature/x"), "Opened pull request #1, feature/x into main")
+        self.assertIn("already has pull request #1 into main", github.push("feature/x"))
+        self.assertEqual(sorted(github.branches), ["feature/x", "main"])
+
+    def test_v1_reads_hom(self):
+        raw = (ROOT / "examples/aws-lambda/pipeline.yaml").read_bytes()
+        self.assertIs(Repository("acme/api", self.github(raw)).sandbox("feature/x"), False)
+
+    def test_invalid_creates_nothing_and_is_not_quoted(self):
+        github = self.github(b"secret: value", feature__x={0, 1})
+        with self.assertRaisesRegex(Refused, "^pipeline.yaml is invalid, so no release or pull request was created$"):
+            github.push("feature/x")
+        self.assertEqual((github.pulls, sorted(github.branches)), ([], ["feature/x", "main"]))
+
+    def test_another_refusal_is_not_a_missing_file(self):
+        def refuse(*_):
+            raise Refused("GitHub refused the request: gh: Server Error (HTTP 500)")
+        with self.assertRaisesRegex(Refused, "HTTP 500"):
+            Repository("acme/api", refuse).sandbox("feature/x")
+
+    def test_active_redirects_a_pull_request_into_main(self):
+        github = self.github(self.on, claude__x={0, 1})
+        self.assertIn("#1 of claude/x now goes into release/1.2.0 instead of main", github.open("claude/x"))
+        self.assertEqual(github.routes(), [("claude/x", "release/1.2.0", "by hand")])
+        # A pull request from before this version is redirected by the next push.
+        github = self.github(self.on, claude__x={0, 1})
+        github.pulls.append({"head": "claude/x", "base": "main", "title": "by hand"})
+        github.push("claude/x")
+        self.assertEqual(github.routes(), [("claude/x", "release/1.2.0", "by hand")])
+
+    def test_the_pull_request_of_the_flow_gives_way_to_the_one_of_a_person(self):
+        github = self.github(self.on, claude__x={0, 1})
+        github.push("claude/x")
+        self.assertIn("Closed #1", github.open("claude/x"))
+        self.assertEqual([(p["base"], p.get("state")) for p in github.pulls], [("release/1.2.0", "closed"), ("release/1.2.0", None)])
+
+    def test_two_pull_requests_of_people_stay(self):
+        github = self.github(self.on, release__1_2_0={0}, claude__x={0, 1})
+        github.pulls.append({"head": "claude/x", "base": "release/1.2.0", "title": "by hand", "body": None})
+        self.assertIn("Close one of them", github.open("claude/x"))
+        self.assertEqual([p["base"] for p in github.pulls], ["release/1.2.0", "main"])
+
+    def test_what_is_never_redirected(self):
+        for pipeline, branch, repo in ((self.off, "claude/x", 1), (None, "claude/x", 1), (self.on, "claude/x", 2), (self.on, "release/1.2.0", 1), (self.on, "other", 1)):
+            github = self.github(pipeline)
+            github.branches[branch] = {0, 1}
+            before = set(github.branches)
+            github.open(branch, repo)
+            self.assertEqual(([p["base"] for p in github.pulls], set(github.branches)), (["main"], before))
+
+    def test_a_pull_request_closed_meanwhile_is_not_opened_again(self):
+        github = self.github(self.on, claude__x={0, 1})
+        self.assertIn("not open anymore", github.opened("claude/x"))
+        self.assertEqual((github.pulls, sorted(github.branches)), ([], ["claude/x", "main"]))
+
+
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
         self.flow, self.own, self.example = (yaml.safe_load((ROOT / path).read_text()) for path in
@@ -129,16 +228,18 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(jobs["pull-request"]["permissions"], {"contents": "write", "pull-requests": "write"})
         self.assertEqual(jobs["tag"]["permissions"], {"contents": "write"})
         for job in jobs.values():
-            checkout, run = job["steps"]
+            checkout, *setup, run = job["steps"]
             self.assertRegex(checkout["uses"], r"^actions/checkout@[0-9a-f]{40}$")
             self.assertEqual(checkout["with"], {"repository": "${{ job.workflow_repository }}", "ref": "${{ job.workflow_sha }}", "persist-credentials": False})
-            self.assertTrue((ROOT / re.fullmatch(r"python3 -B (\S+)", run["run"])[1]).is_file())
+            for step in setup:
+                self.assertRegex((step.get("uses") or step["run"]).strip(), r"^actions/setup-python@[0-9a-f]{40}$|--require-hashes -r ci-linux-py312\.lock$")
+            self.assertTrue((ROOT / re.fullmatch(r"python3? -B (\S+)", run["run"])[1]).is_file())
 
     def test_core_and_consumers_call_it_the_same_way(self):
         self.assertRegex(self.example["jobs"]["flow"].pop("uses"), r"^flowaxis-dev/core/\.github/workflows/flow\.yml@v[0-9]+\.[0-9]+\.[0-9]+$")
         self.assertEqual(self.own["jobs"]["flow"].pop("uses"), "./.github/workflows/flow.yml")
         self.assertEqual(self.own, self.example)
-        self.assertEqual(self.own[True]["pull_request"], {"types": ["closed"], "branches": ["main"]})
+        self.assertEqual(self.own[True]["pull_request"], {"types": ["opened", "reopened", "closed"], "branches": ["main"]})
 
 
 if __name__ == "__main__":
