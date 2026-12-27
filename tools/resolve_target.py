@@ -10,7 +10,10 @@ if __package__:
 else:
     from validate_pipeline import MAX_BYTES, validate
 
-ACTIONS = ("lambda-deploy", "terraform-plan", "terraform")
+INFRA = ("terraform-plan", "terraform")
+# The deployment services that deliver, with their actions. The first one publishes a new ZIP.
+SERVICES = {"lambda": ("lambda-deploy", *INFRA), "static-site": ("site-deploy", "site-rollback", *INFRA)}
+ACTIONS = tuple(dict.fromkeys(action for actions in SERVICES.values() for action in actions))
 
 
 class Refused(ValueError):
@@ -34,20 +37,25 @@ def resolve(raw, ref, action):
     data = validate(raw)
     if data["schema"] != "v2":
         raise Refused("this version needs schema v2, see docs/pipeline-v2.md")
-    if data["deployment"]["service"] != "lambda" or data["infra"]["engine"] != "opentofu":
-        raise Refused("only Lambda targets with OpenTofu are supported")
+    service = data["deployment"]["service"]
+    if service not in SERVICES or data["infra"]["engine"] != "opentofu":
+        raise Refused("only Lambda and static-site targets with OpenTofu are supported")
+    if action not in SERVICES[service]:
+        raise Refused(f"{action} is not an action of {service}, use " + ", ".join(SERVICES[service]))
     target = data["aws"][name]
     if target.get("enabled") is False:
         return {"enabled": "false", "environment": name}
     destroy = data["infra"].get("destroy", False)
-    if action == "lambda-deploy" and destroy:
+    publish, rollback = action == SERVICES[service][0], action == "site-rollback"
+    if destroy and (publish or rollback):
         raise Refused("infra.destroy is true, so nothing was published. Set it to false to deploy, "
                       "or run the terraform action to destroy")
     prefix, account, region = data["aws"]["prefix"], target["account"], target["region"]
     return {"enabled": "true", "environment": name, "account": account, "region": region,
-            "app": target["lambda"]["function-name"], "project": data["project"]["name"], "prefix": prefix,
-            "app-directory": data["build"]["working-directory"], "infra-directory": data["infra"]["working-directory"],
-            "destroy": str(destroy).lower(), "publish": str(action == "lambda-deploy").lower(),
+            "service": service,
+            "app": target["lambda"]["function-name"] if service == "lambda" else target["static-site"]["name"], "project": data["project"]["name"], "prefix": prefix,
+            "app-directory": data["build"]["working-directory"], "output-directory": data["build"].get("output", ""), "infra-directory": data["infra"]["working-directory"],
+            "destroy": str(destroy).lower(), "publish": str(publish).lower(), "rollback": str(rollback).lower(),
             "operation": "plan" if action == "terraform-plan" else "destroy" if destroy else "apply"}
 
 

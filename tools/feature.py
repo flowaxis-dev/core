@@ -9,6 +9,9 @@ from tools.gate import DEVELOPMENT
 from tools.provenance import MATRIX
 
 
+ENTRIES = {"go": ("go.mod",), "node": ("package.json", "package-lock.json"), "python": ("handler.py",)}
+
+
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -59,8 +62,7 @@ def prepare(root, branch, cache=None, base=""):
             raise ValueError("expected a clean source directory")
     for phase in ("build", "test"):
         work = data[phase].setdefault("working-directory", "app")
-        entry = "go.mod" if language == "go" else "handler.py"
-        if not (root / work / entry).is_file():
+        if not all((root / work / entry).is_file() for entry in ENTRIES[language]):
             raise ValueError("missing module")
     infra = data["infra"]["working-directory"]
     if not infra.isprintable() or not any((root / infra).glob("*.tf")):
@@ -70,7 +72,7 @@ def prepare(root, branch, cache=None, base=""):
         raise ValueError("missing Dockerfile")
     locks = {p.relative_to(root).as_posix(): digest(p)
              for name in ("app", "infra") for p in (root / name).rglob("*")
-             if p.name in ("go.mod", "go.sum", ".terraform.lock.hcl") and p.is_file()}
+             if p.name in ("go.mod", "go.sum", "package.json", "package-lock.json", ".terraform.lock.hcl") and p.is_file()}
     if language == "python":
         locks = {name: digest(root / name) for name in ("app/handler.py", "infra/main.tf")}
     return {"service": data["deployment"]["service"], "language": language, "engine": data["infra"]["engine"], "build": data["build"], "test": data["test"], "infra": infra,

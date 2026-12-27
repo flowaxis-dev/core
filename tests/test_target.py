@@ -7,10 +7,11 @@ import tempfile
 import unittest
 import yaml
 
-from tools.resolve_target import ACTIONS, resolve
+from tools.resolve_target import SERVICES, resolve
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples/delivery/pipeline.yaml"
+SITE = ROOT / "examples/delivery/site-pipeline.yaml"
 MAIN, RELEASE = "refs/heads/main", "refs/heads/release/1.2.0"
 
 
@@ -39,7 +40,7 @@ class TargetTests(unittest.TestCase):
 
     def test_operations(self):
         expected = {"lambda-deploy": ("true", "apply"), "terraform-plan": ("false", "plan"), "terraform": ("false", "apply")}
-        for action in ACTIONS:
+        for action in SERVICES["lambda"]:
             found = self.resolve(action=action)
             self.assertEqual((found["publish"], found["operation"], found["destroy"]), (*expected[action], "false"))
 
@@ -50,6 +51,26 @@ class TargetTests(unittest.TestCase):
         self.assertEqual((plan["operation"], plan["destroy"]), ("plan", "true"))
         with self.assertRaisesRegex(ValueError, "nothing was published"):
             self.resolve(action="lambda-deploy")
+
+    def test_static_site(self):
+        self.data = yaml.safe_load(SITE.read_bytes())
+        expected = {"site-deploy": ("true", "false", "apply"), "site-rollback": ("false", "true", "apply"),
+                    "terraform-plan": ("false", "false", "plan"), "terraform": ("false", "false", "apply")}
+        self.assertEqual(tuple(expected), SERVICES["static-site"])
+        for action, result in expected.items():
+            found = self.resolve(action=action)
+            self.assertEqual((found["publish"], found["rollback"], found["operation"]), result)
+            self.assertEqual((found["service"], found["app"], found["output-directory"]), ("static-site", "example-web", "dist/example-web/browser"))
+        self.data["infra"]["destroy"] = True
+        for action in ("site-deploy", "site-rollback"):
+            with self.assertRaisesRegex(ValueError, "nothing was published"):
+                self.resolve(action=action)
+
+    def test_each_service_has_its_own_actions(self):
+        for file, actions in ((EXAMPLE, ("site-deploy", "site-rollback")), (SITE, ("lambda-deploy",))):
+            for action in actions:
+                with self.subTest(action), self.assertRaisesRegex(ValueError, "is not an action of"):
+                    resolve(file.read_bytes(), MAIN, action)
 
     def test_disabled_sandbox_reveals_no_target(self):
         self.data["aws"]["sandbox"]["enabled"] = False
@@ -90,14 +111,16 @@ class TargetTests(unittest.TestCase):
 class ExampleWorkflowTests(unittest.TestCase):
     """The caller that repositories copy, against the outputs that target.yml really has."""
 
+    FILE, SERVICE, VERSION = "workflow.yml", "lambda", r"v[0-9]+"
+
     def setUp(self):
-        self.jobs = yaml.safe_load((ROOT / "examples/delivery/workflow.yml").read_text(encoding="utf-8"))
+        self.jobs = yaml.safe_load((ROOT / "examples/delivery" / self.FILE).read_text(encoding="utf-8"))
         self.target = yaml.safe_load((ROOT / ".github/workflows/target.yml").read_text(encoding="utf-8"))
 
     def test_the_run_asks_only_for_the_action(self):
         inputs = self.jobs[True]["workflow_dispatch"]["inputs"]
         self.assertEqual(list(inputs), ["action"])
-        self.assertEqual(tuple(inputs["action"]["options"]), ACTIONS)
+        self.assertEqual(tuple(inputs["action"]["options"]), SERVICES[self.SERVICE])
 
     def test_the_caller_uses_outputs_that_exist(self):
         used = set(re.findall(r"needs\.target\.outputs\.([a-z-]+)", yaml.safe_dump(self.jobs["jobs"])))
@@ -106,10 +129,23 @@ class ExampleWorkflowTests(unittest.TestCase):
 
     def test_workflows_are_pinned_and_a_failed_publish_stops_the_deploy(self):
         for name, job in self.jobs["jobs"].items():
-            self.assertRegex(job["uses"], r"^flowaxis-dev/[a-z-]+/\.github/workflows/[a-z-]+\.yml@v[0-9]+$", name)
+            self.assertRegex(job["uses"], r"^flowaxis-dev/[a-z-]+/\.github/workflows/[a-z-]+\.yml@" + self.VERSION + "$", name)
         deploy = self.jobs["jobs"]["deploy"]
         self.assertEqual(deploy["needs"], ["target", "publish"])
         self.assertIn("needs.publish.result == 'skipped' && needs.target.outputs.publish == 'false'", deploy["if"])
+
+
+class SiteWorkflowTests(ExampleWorkflowTests):
+    # The major tags are older than static sites.
+    FILE, SERVICE, VERSION = "site-workflow.yml", "static-site", r"v[0-9]+\.[0-9]+\.[0-9]+"
+
+    def test_the_site_reaches_every_workflow(self):
+        jobs = self.jobs["jobs"]
+        self.assertIn("/site-publish.yml@", jobs["publish"]["uses"])
+        self.assertIn("output-directory", jobs["publish"]["with"])
+        for name in ("plan", "deploy"):
+            self.assertEqual(jobs[name]["with"]["service"], "${{ needs.target.outputs.service }}")
+        self.assertEqual(jobs["deploy"]["with"]["rollback"], "${{ needs.target.outputs.rollback == 'true' }}")
 
 
 if __name__ == "__main__":

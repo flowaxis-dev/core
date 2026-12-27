@@ -4,6 +4,7 @@
   "schema": "v1",
   "tools": {
     "go": "1.27.5",
+    "node": "24.24.0",
     "opentofu": "1.11.8",
     "python": "3.12",
     "terraform": "1.13.5"
@@ -13,7 +14,8 @@
     "iac-opentofu": "76c9d42fbc88ec7a2ba7194dd01876c3a5ec3512",
     "cloud-aws": "04e3164efc2d6c25064c7c9222dc28c818e27a22",
     "runtime-python": "ff36e850e7400fd2dd27cd7d9df5cba92caa04ba",
-    "iac-terraform": "v1"
+    "iac-terraform": "v1",
+    "runtime-node": "a34954c66049848aacb1e69ffc2fb0dabe6a0639"
   },
   "entrypoints": {
     "feature": "read-only",
@@ -47,6 +49,16 @@
       "kind": "zip",
       "arch": "amd64",
       "scope": "simulated-delivery"
+    },
+    {
+      "example": "aws-static-site",
+      "schema": "v2",
+      "language": "node",
+      "engine": "opentofu",
+      "service": "static-site",
+      "kind": "zip",
+      "arch": "amd64",
+      "scope": "build-only"
     }
   ],
   "oci": {
