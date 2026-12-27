@@ -124,6 +124,16 @@ class FeatureTests(unittest.TestCase):
                 self.assertFalse(prepare(root, "feat/api", base=base)["sandbox"])
         self.assertEqual(preview([], [], "feat/api", "main"), {"target": "main", "preview": "create"})
 
+    def test_site_needs_a_lockfile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = shutil.copytree(EXAMPLES / "aws-static-site", Path(tmp) / "consumer")
+            fields = prepare(root, "feature/web")
+            self.assertEqual(set(fields["locks"]), {"app/package.json", "app/package-lock.json"})
+            self.assertEqual((fields["language"], fields["build"]["output"]), ("node", "dist/site/browser"))
+            (root / "app/package-lock.json").unlink()
+            with self.assertRaisesRegex(ValueError, "missing module"):
+                prepare(root, "feature/web")
+
     def test_python_contract(self):
         from jsonschema import ValidationError
         with tempfile.TemporaryDirectory() as tmp:
