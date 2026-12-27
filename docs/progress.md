@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## Lambda ZIP handoff retired
+
+At the owner's request, `receive-lambda.yml`, `offline/hosted_zip.py` and their tests were removed. The check accepted only the first attempt of a run, so it failed in every pull request that the flow opened and a person released. It was outside `flowaxis-merge` and no delivery used it. The delivery simulation still takes the ZIP that Feature built, and `lambda-publish.yml` of `cloud-aws` still checks the digest of a real one. Older entries below describe the removed check.
+
 ## Release branches follow the sandbox
 
 `release_flow.py` reads `aws.sandbox` from `pipeline.yaml` of the pushed branch. Active: it creates the release when there is none and points a pull request into `main` at it. Inactive: the pull request goes into `main`. Without the file, as in the FlowAxis libraries, nothing changed. Verified by unit tests with a simulated GitHub. The redirect has not run on GitHub yet, and consumers get it after `v2.2.0` and a new copy of `release-flow.yml`.
@@ -297,3 +301,7 @@ The account test of the custom subject was skipped by decision of the owner. The
 ## 2026-12-26 - Automatic release tags
 
 New `flow.yml`, `tools/release_flow.py` and `tools/release_tag.py`, asked by the owner for FlowAxis and for the consumers. A push to a feature opens its pull request into the open release, a push to the release opens the one into `main`, and the merge into `main` creates the version tag. Core calls it from `release-flow.yml` and `examples/delivery/release-flow.yml` is the copy for consumers. Unit tests run the whole path against a stub of `gh`. The custody issuer now accepts every `release/X.Y.Z`, because Core leaves the fixed `release/0.1.0`. No pull request was opened and no tag was created by a real run yet: the first tag is the merge of `v2.1.0`.
+
+## 2026-12-27 - Same branch names in Feature, review and the release flow
+
+`feature.yml` and `review.yml` refused `feat/**`, `chore/**` and `claude/**`, for which `flow.yml` opens pull requests. They now accept the same names, and a test compares the three with the example caller. Feature also accepts a pull request into `main` while `aws.sandbox` is off in `pipeline.yaml`, and still refuses it with an active sandbox. Unit tests pass locally. The workflows were not run.

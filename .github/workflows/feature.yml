@@ -33,6 +33,7 @@ jobs:
       config: ${{ steps.contract.outputs.config }}
       locks: ${{ steps.contract.outputs.locks }}
       tree: ${{ steps.contract.outputs.tree }}
+      sandbox: ${{ steps.contract.outputs.sandbox }}
     steps:
       - name: Restrict event and fixture selection
         env:
@@ -41,7 +42,8 @@ jobs:
         run: |
           case "$EVENT" in
             push) test "$GITHUB_REF_TYPE" = branch ;;
-            pull_request) [[ "$GITHUB_BASE_REF" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ ]] ;;
+            # tools/feature.py accepts main only while the sandbox is off in pipeline.yaml.
+            pull_request) [[ "$GITHUB_BASE_REF" == main || "$GITHUB_BASE_REF" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ ]] ;;
             *) exit 1 ;;
           esac
           if [ -n "$FIXTURE" ]; then
@@ -335,7 +337,7 @@ jobs:
       - name: Check existing promotion without writing
         env:
           GH_TOKEN: ${{ github.token }}
-          TARGET: ${{ github.base_ref || vars.FLOWAXIS_RELEASE }}
+          TARGET: ${{ github.base_ref || (needs.source.outputs.sandbox == 'false' && 'main') || vars.FLOWAXIS_RELEASE }}
         run: python3 library/tools/gate.py
       - name: Record ephemeral evidence
         id: evidence
