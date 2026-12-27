@@ -62,13 +62,13 @@ class GitHub:
     def push(self, branch, message="feat: add price\n\nmore", **changes):
         return advance({"ref": "refs/heads/" + branch, "head_commit": {"message": message}, **changes}, Repository("acme/api", self))
 
-    def open(self, branch, repo=1):
+    def open(self, branch, repo=1, user="someone"):
         """A person opens a pull request into main."""
         self.pulls.append({"head": branch, "base": "main", "title": "by hand", "body": "why"})
-        return self.opened(branch, repo)
+        return self.opened(branch, repo, user)
 
-    def opened(self, branch, repo=1):
-        pull = {"head": {"ref": branch, "repo": {"id": repo}}, "base": {"ref": "main", "repo": {"id": 1}}}
+    def opened(self, branch, repo=1, user="someone"):
+        pull = {"user": {"login": user}, "head": {"ref": branch, "repo": {"id": repo}}, "base": {"ref": "main", "repo": {"id": 1}}}
         return advance({"action": "opened", "pull_request": pull}, Repository("acme/api", self))
 
     def routes(self):
@@ -215,6 +215,51 @@ class SandboxTests(unittest.TestCase):
         github = self.github(self.on, claude__x={0, 1})
         self.assertIn("not open anymore", github.opened("claude/x"))
         self.assertEqual((github.pulls, sorted(github.branches)), ([], ["claude/x", "main"]))
+
+
+class DependabotTests(unittest.TestCase):
+    BRANCH, BOT = "dependabot/github_actions/flowaxis-1a2b", "dependabot[bot]"
+
+    def setUp(self):
+        self.on = (ROOT / "examples/delivery/pipeline.yaml").read_bytes()
+
+    def github(self, pipeline):
+        github = GitHub(["v1.1.0"])
+        github.branches[self.BRANCH] = {0, 1}
+        github.pipeline = pipeline
+        return github
+
+    def test_its_pull_request_goes_through_the_release(self):
+        # None is a library, where main also takes only a release.
+        for pipeline in (self.on, None):
+            github = self.github(pipeline)
+            self.assertIn("now goes into release/1.2.0 instead of main", github.open(self.BRANCH, user=self.BOT))
+            self.assertEqual(github.routes(), [(self.BRANCH, "release/1.2.0", "by hand")])
+
+    def test_an_inactive_sandbox_keeps_main(self):
+        github = self.github(self.on.replace(b"enabled: true", b"enabled: false"))
+        github.open(self.BRANCH, user=self.BOT)
+        self.assertEqual((github.routes()[0][1], "release/1.2.0" in github.branches), ("main", False))
+
+    def test_the_branch_of_a_person_or_a_fork_stays(self):
+        for user, repo in (("someone", 1), ("dependabot", 1), (self.BOT, 2)):
+            github = self.github(self.on)
+            github.open(self.BRANCH, repo, user)
+            self.assertEqual((github.routes()[0][1], "release/1.2.0" in github.branches), ("main", False), user)
+
+    def test_a_push_opens_nothing(self):
+        github = self.github(self.on)
+        self.assertIn("Dependabot opens", github.push(self.BRANCH))
+        self.assertEqual((github.pulls, "release/1.2.0" in github.branches), ([], False))
+
+    def test_the_example_checks_the_workflows(self):
+        example = yaml.safe_load((ROOT / "examples/delivery/dependabot.yml").read_text())
+        self.assertEqual(example["version"], 2)
+        (update,) = example["updates"]
+        self.assertEqual((update["package-ecosystem"], update["directory"]), ("github-actions", "/"))
+        # A fixed release branch would go stale, and another separator would leave dependabot/**.
+        self.assertFalse({"target-branch", "pull-request-branch-name"} & set(update))
+        self.assertEqual(update["groups"]["flowaxis"], {"patterns": ["flowaxis-dev/*"], "update-types": ["minor", "patch"]})
 
 
 class WorkflowTests(unittest.TestCase):

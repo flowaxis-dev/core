@@ -7,8 +7,8 @@ import subprocess
 
 VERSION = r"(?:0|[1-9][0-9]*)"
 RELEASE = re.compile(rf"release/({VERSION}\.{VERSION}\.{VERSION})")
-# The same branches that tools/release_flow.py opens pull requests for.
-DEVELOPMENT = re.compile(r"(?:feature|feat|dev|fix|chore|claude)/.+|fix")
+# The same branches that tools/release_flow.py opens pull requests for, and the ones of Dependabot.
+DEVELOPMENT = re.compile(r"(?:feature|feat|dev|fix|chore|claude|dependabot)/.+|fix")
 
 
 def preview(branches, pulls, head, requested=""):

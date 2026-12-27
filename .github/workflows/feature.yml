@@ -39,6 +39,8 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           FIXTURE: ${{ inputs.fixture }}
+          SOURCE: ${{ github.event.pull_request.head.repo.full_name }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           case "$EVENT" in
             push) test "$GITHUB_REF_TYPE" = branch ;;
@@ -46,6 +48,10 @@ jobs:
             pull_request) [[ "$GITHUB_BASE_REF" == main || "$GITHUB_BASE_REF" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ ]] ;;
             *) exit 1 ;;
           esac
+          # Only a pull request that Dependabot opened in this repository may use its branch names.
+          if [[ "$EVENT" == pull_request && "$GITHUB_HEAD_REF" == dependabot/* ]]; then
+            [[ "$GITHUB_HEAD_REF" == dependabot/?* && "$SOURCE" == "$GITHUB_REPOSITORY" && "$AUTHOR" == 'dependabot[bot]' ]]
+          fi
           if [ -n "$FIXTURE" ]; then
             # Allow only fixed, repository-relative examples.
             case "$FIXTURE" in examples/aws-lambda|examples/aws-ecs|examples/aws-python|examples/basic) ;; *) exit 1 ;; esac

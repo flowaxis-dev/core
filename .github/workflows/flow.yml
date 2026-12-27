@@ -1,9 +1,14 @@
 name: Flow
-# Reusable helper for feature -> release/X.Y.Z -> main -> tag. People merge; this opens the pull requests and creates the tag.
+# Reusable helper for feature -> release/X.Y.Z -> main -> tag and GitHub Release. People merge; this does the rest.
 # With an active sandbox in pipeline.yaml, a pull request into main is pointed at the release.
 # It never merges and never runs or checks out code of the caller.
 on:
   workflow_call:
+    inputs:
+      access-template:
+        description: Path of the CloudFormation template of the access stack. When it changed, the Release asks for a manual UPDATE
+        type: string
+        default: ''
     secrets:
       FLOW_TOKEN:
         description: Optional. Token of a GitHub App or person with contents and pull requests write, so that checks start alone
@@ -53,7 +58,8 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           persist-credentials: false
-      - name: Create the tag
+      - name: Create the tag and the Release
         env:
           GH_TOKEN: ${{ github.token }}
+          ACCESS_TEMPLATE: ${{ inputs.access-template }}
         run: python3 -B tools/release_tag.py

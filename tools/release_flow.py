@@ -13,6 +13,7 @@ else:
     from release_tag import BRANCH, Refused, api, version, versions
 
 CHANGE = re.compile(r"(?:feature|feat|dev|fix|chore|claude)/.+|fix")
+DEPENDABOT = re.compile(r"dependabot/.+")
 OPENED = "Opened by the FlowAxis flow."
 HINT = (". Allow GitHub Actions to create pull requests in the Actions settings of the organization and the repository, "
         "or set the secret FLOW_TOKEN")
@@ -84,7 +85,7 @@ class Repository:
         base = self.open_release(head)
         if not self.ahead(base, head):
             return f"{head} has nothing that {base} does not have, so pull request #{direct['number']} stays into main"
-        done = f"Pull request #{direct['number']} of {head} now goes into {base} instead of main, because the sandbox is active"
+        done = f"Pull request #{direct['number']} of {head} now goes into {base} instead of main, which takes only a release"
         for other in pulls:
             if other["base"]["ref"] == base:
                 if not (other["body"] or "").startswith(OPENED):
@@ -114,15 +115,22 @@ def advance(event, repository):
         return "Nothing to do"
     else:
         head = event["ref"].removeprefix("refs/heads/")
-    release = BRANCH.fullmatch(head)
-    if not release and not CHANGE.fullmatch(head):
+    release, updates = BRANCH.fullmatch(head), DEPENDABOT.fullmatch(head)
+    if updates and not pull:
+        return "Dependabot opens its own pull request"
+    if updates and pull["user"]["login"] != "dependabot[bot]":
+        return f"{head} is a branch name of Dependabot, but another account opened the pull request, so it stays as it is"
+    if not release and not updates and not CHANGE.fullmatch(head):
         return f"{head} is not feature/**, feat/**, dev/**, fix/**, chore/**, claude/** or release/X.Y.Z"
     if not repository.ahead("main", head):
         return f"{head} has nothing that main does not have"
     pulls = repository.waiting(head)
     if pulls:
-        if not release and any(found["base"]["ref"] == "main" for found in pulls) and repository.sandbox(head):
-            return repository.redirect(head, pulls)
+        if not release and any(found["base"]["ref"] == "main" for found in pulls):
+            sandbox = repository.sandbox(head)
+            # Dependabot always opens into main. In a library, which has no pipeline.yaml, main takes only a release.
+            if sandbox or (updates and sandbox is None):
+                return repository.redirect(head, pulls)
         return f"{head} already has pull request #{pulls[0]['number']} into {pulls[0]['base']['ref']}"
     if pull:
         return f"The pull request of {head} is not open anymore"
