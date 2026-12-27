@@ -1,6 +1,8 @@
 # Copy to .github/workflows/release-flow.yml. A push to feature/** opens the pull request into release/X.Y.Z, which is
 # created when it does not exist. With aws.sandbox off in pipeline.yaml, it goes straight into main. A push to
 # release/X.Y.Z opens the one into main, and the merge into main creates the tag vX.Y.Z and its GitHub Release.
+# Only the push that creates a working branch runs the job. A branch created without commits, or used again after its
+# pull request was merged, needs a pull request opened by hand, or `with: every-push: true` below.
 name: Release flow
 on:
   push:
