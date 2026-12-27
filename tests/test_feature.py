@@ -134,6 +134,22 @@ class FeatureTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing module"):
                 prepare(root, "feature/web")
 
+    def test_a_site_builds_with_the_variables_of_its_next_environment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = shutil.copytree(EXAMPLES / "aws-static-site", Path(tmp) / "consumer")
+            config = root / "pipeline.yaml"
+            data = yaml.safe_load((EXAMPLES / "delivery/site-pipeline.yaml").read_text())
+            config.write_text(yaml.safe_dump(data))
+            self.assertEqual(prepare(root, "feature/web")["build-env"], {"PUBLIC_SITE_URL": "https://sandbox.example.com"})
+            data["aws"]["sandbox"]["enabled"] = False
+            config.write_text(yaml.safe_dump(data))
+            self.assertEqual(prepare(root, "feature/web")["build-env"], {"PUBLIC_SITE_URL": "https://www.example.com"})
+        self.assertEqual(prepare(EXAMPLES / "aws-lambda", "feature/api")["build-env"], {})
+        workflow = yaml.safe_load((EXAMPLES.parent / ".github/workflows/feature.yml").read_text())
+        self.assertEqual(workflow["jobs"]["source"]["outputs"]["build-env"], "${{ steps.contract.outputs.build-env }}")
+        using = [(job, step["name"]) for job, body in workflow["jobs"].items() for step in body["steps"] if "build-env" in str(step.get("env"))]
+        self.assertEqual(using, [("build", "Build the site")])
+
     def test_python_contract(self):
         from jsonschema import ValidationError
         with tempfile.TemporaryDirectory() as tmp:

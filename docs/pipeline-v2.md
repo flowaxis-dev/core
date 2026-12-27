@@ -63,8 +63,11 @@ A site that is only files, such as an Angular application with prerendered pages
 | `artifact.type` | `zip` |
 | `deployment.service` | `static-site` |
 | `aws.<environment>.static-site.name` | The `app` of [`modules/static-site`](https://github.com/flowaxis-dev/iac-opentofu#deliver-a-static-site). Up to 30 lowercase letters, digits and hyphens. |
+| `aws.<environment>.static-site.build-env` | Optional. Variables for `npm run build` in this environment, such as `PUBLIC_SITE_URL` for the sitemap and canonical addresses. |
 
 Neither the bucket nor the distribution is in the file: the root creates both and tells the workflow in its output `site`. The build runs `npm ci` without install scripts, from the lockfile and the public registry only. [`runtime-node`](https://github.com/flowaxis-dev/runtime-node) has the rules. Needs `bootstrap` `v8.4`, `cloud-aws` `v7.1` and `iac-opentofu` `v3.4`.
+
+`build-env` takes only names `PUBLIC_*`, at most 20, with text of up to 1,024 printable characters. `npm ci` and `npm run test` do not get them. The values end up in files that anyone can read, so never put a secret there. Each environment builds its own ZIP, so other values give another SHA-256. Feature builds with the values of `sandbox`, or of `prod` while the sandbox is off. Needs `core` `v2.5` and `cloud-aws` `v7.2`, and the caller passes the output `build-env` of `target.yml` to `site-publish.yml`, as in the example.
 
 ## A root without a function or a site
 
