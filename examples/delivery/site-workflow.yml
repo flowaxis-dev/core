@@ -16,7 +16,7 @@ jobs:
   target:
     permissions:
       contents: read
-    uses: flowaxis-dev/core/.github/workflows/target.yml@v2.4.0
+    uses: flowaxis-dev/core/.github/workflows/target.yml@v2.5.0
     with:
       action: ${{ inputs.action }}
   publish:
@@ -26,7 +26,7 @@ jobs:
       attestations: write
       contents: read
       id-token: write
-    uses: flowaxis-dev/cloud-aws/.github/workflows/site-publish.yml@v7.1.0
+    uses: flowaxis-dev/cloud-aws/.github/workflows/site-publish.yml@v7.2.0
     with:
       enabled: ${{ needs.target.outputs.enabled == 'true' }}
       environment: ${{ needs.target.outputs.environment }}
@@ -36,13 +36,14 @@ jobs:
       app: ${{ needs.target.outputs.app }}
       working-directory: ${{ needs.target.outputs.app-directory }}
       output-directory: ${{ needs.target.outputs.output-directory }}
+      build-env: ${{ needs.target.outputs.build-env }}
   plan:
     needs: target
     if: needs.target.outputs.operation == 'plan'
     permissions:
       contents: read
       id-token: write
-    uses: flowaxis-dev/iac-opentofu/.github/workflows/plan.yml@v3.4.0
+    uses: flowaxis-dev/iac-opentofu/.github/workflows/plan.yml@v3.5.0
     with:
       enabled: ${{ needs.target.outputs.enabled == 'true' }}
       environment: ${{ needs.target.outputs.environment }}
@@ -67,7 +68,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: flowaxis-dev/iac-opentofu/.github/workflows/deploy.yml@v3.4.0
+    uses: flowaxis-dev/iac-opentofu/.github/workflows/deploy.yml@v3.5.0
     with:
       enabled: ${{ needs.target.outputs.enabled == 'true' }}
       environment: ${{ needs.target.outputs.environment }}

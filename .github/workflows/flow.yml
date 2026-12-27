@@ -9,6 +9,12 @@ on:
         description: Path of the CloudFormation template of the access stack. When it changed, the Release asks for a manual UPDATE
         type: string
         default: ''
+      every-push:
+        description: >-
+          True runs on every push to a working branch, as older versions did. By default only the push that creates the
+          branch runs, because a private repository pays one minute for each run that finds its pull request open
+        type: boolean
+        default: false
     secrets:
       FLOW_TOKEN:
         description: Optional. Token of a GitHub App or person with contents and pull requests write, so that checks start alone
@@ -16,8 +22,11 @@ on:
 permissions: {}
 jobs:
   pull-request:
+    # A skipped job starts no runner. A working branch gets its pull request from the push that creates it, and a
+    # release takes every push, because the flow creates that branch itself and the first push to it is a merge.
     if: >-
-      (github.event_name == 'push' && !github.event.deleted) ||
+      (github.event_name == 'push' && !github.event.deleted &&
+      (inputs.every-push || github.event.created || startsWith(github.ref, 'refs/heads/release/'))) ||
       (github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.head.repo.id == github.repository_id)
     permissions:
       contents: write

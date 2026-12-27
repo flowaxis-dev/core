@@ -300,6 +300,20 @@
                       "type": "string",
                       "pattern": "^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$",
                       "description": "The app of modules/static-site in iac-opentofu. The root knows its own bucket and distribution."
+                    },
+                    "build-env": {
+                      "type": "object",
+                      "maxProperties": 20,
+                      "propertyNames": {
+                        "maxLength": 64,
+                        "pattern": "^PUBLIC_[A-Z0-9_]+$"
+                      },
+                      "additionalProperties": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1024
+                      },
+                      "description": "Variables for npm run build in this environment. They end up in the public files of the site, so never a secret."
                     }
                   },
                   "required": [
@@ -396,6 +410,20 @@
                   "type": "string",
                   "pattern": "^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$",
                   "description": "The app of modules/static-site in iac-opentofu. The root knows its own bucket and distribution."
+                },
+                "build-env": {
+                  "type": "object",
+                  "maxProperties": 20,
+                  "propertyNames": {
+                    "maxLength": 64,
+                    "pattern": "^PUBLIC_[A-Z0-9_]+$"
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  "description": "Variables for npm run build in this environment. They end up in the public files of the site, so never a secret."
                 }
               },
               "required": [

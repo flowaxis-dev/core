@@ -180,6 +180,20 @@ class StaticSiteTests(ContractV2Tests):
                 del self.data["aws"][name]["static-site"]
                 self.check()
 
+    def test_build_variables_are_a_closed_list_of_public_names(self):
+        for name in ("sandbox", "prod"):
+            for good in ({}, {"PUBLIC_SITE_URL": "https://www.example.com/?a=b"}, {"PUBLIC_A": "é", "PUBLIC_B_2": "x" * 1024}):
+                self.data = yaml.safe_load(self.raw)
+                self.data["aws"][name]["static-site"]["build-env"] = good
+                with self.subTest(name=name, good=list(good)):
+                    self.assertEqual(self.check()["aws"][name]["static-site"]["build-env"], good)
+            for bad in ({"SITE_URL": "x"}, {"NODE_OPTIONS": "x"}, {"PUBLIC_": "x"}, {"PUBLIC_a": "x"}, {"XPUBLIC_A": "x"}, {"PUBLIC_A\n": "x"}, {"PUBLIC_A": 1},
+                        {"PUBLIC_A": True}, {"PUBLIC_A": ""}, {"PUBLIC_A": "a\nb"}, {"PUBLIC_A": "a\n"}, {"PUBLIC_A": "a\u2028b"}, {"PUBLIC_A": "x" * 1025},
+                        {f"PUBLIC_{index}": "x" for index in range(21)}, ["PUBLIC_A=x"], None):
+                self.data["aws"][name]["static-site"]["build-env"] = bad
+                with self.subTest(name=name, bad=str(bad)[:40]), self.assertRaises((ValidationError, ValueError)):
+                    self.check()
+
     def test_node_builds_sites_only(self):
         for path, value in ((("deployment", "service"), "lambda"), (("deployment", "service"), "ecs"), (("runtime", "language"), "go"),
                             (("runtime", "version"), "22.0.0"), (("artifact", "type"), "oci"), (("test", "coverage"), True),

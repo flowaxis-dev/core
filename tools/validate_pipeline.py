@@ -55,6 +55,10 @@ def validate(raw):
         sandbox, prod = data["aws"]["sandbox"], data["aws"]["prod"]
         if sandbox.get("account") == prod["account"]:
             raise ValueError("sandbox and prod need separate accounts")
+        for target in (sandbox, prod):
+            for item in target.get("static-site", {}).get("build-env", {}).items():
+                if not "".join(item).isprintable():
+                    raise ValueError("invalid build variable")
         return data
     for target in data["aws"].values():
         if "roles" in target and len(set(target["roles"].values())) != 4:

@@ -34,6 +34,7 @@ jobs:
       locks: ${{ steps.contract.outputs.locks }}
       tree: ${{ steps.contract.outputs.tree }}
       sandbox: ${{ steps.contract.outputs.sandbox }}
+      build-env: ${{ steps.contract.outputs.build-env }}
     steps:
       - name: Restrict event and fixture selection
         env:
@@ -141,7 +142,7 @@ jobs:
         if: needs.source.outputs.language == 'node'
         with:
           repository: flowaxis-dev/runtime-node
-          ref: a34954c66049848aacb1e69ffc2fb0dabe6a0639
+          ref: 0116fb6454081dd6b5abb7a59c9fb470287c10b2
           path: runtime
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -154,7 +155,8 @@ jobs:
         env:
           WORK: ${{ fromJSON(needs.source.outputs.build)['working-directory'] }}
           OUT: ${{ fromJSON(needs.source.outputs.build).output }}
-        run: python3 runtime/tools/package_site.py "$ROOT/$WORK" "$RUNNER_TEMP/build.zip" --output "$OUT" --stage build
+          BUILD_ENV: ${{ needs.source.outputs.build-env }}
+        run: python3 runtime/tools/package_site.py "$ROOT/$WORK" "$RUNNER_TEMP/build.zip" --output "$OUT" --build-env "$BUILD_ENV" --stage build
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: flowaxis-dev/core
@@ -247,7 +249,7 @@ jobs:
         if: needs.source.outputs.language == 'node'
         with:
           repository: flowaxis-dev/runtime-node
-          ref: a34954c66049848aacb1e69ffc2fb0dabe6a0639
+          ref: 0116fb6454081dd6b5abb7a59c9fb470287c10b2
           path: runtime
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
