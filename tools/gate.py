@@ -7,14 +7,16 @@ import subprocess
 
 VERSION = r"(?:0|[1-9][0-9]*)"
 RELEASE = re.compile(rf"release/({VERSION}\.{VERSION}\.{VERSION})")
-DEVELOPMENT = re.compile(r"(?:feature|fix|dev)/.+|fix")
+# The same branches that tools/release_flow.py opens pull requests for.
+DEVELOPMENT = re.compile(r"(?:feature|feat|dev|fix|chore|claude)/.+|fix")
 
 
 def preview(branches, pulls, head, requested=""):
     eligible = [b for b in branches if RELEASE.fullmatch(b)]
     if not requested and len(eligible) == 1:
         requested = eligible[0]
-    if requested not in eligible:
+    # tools/feature.py accepts main only while the sandbox is off.
+    if requested != "main" and requested not in eligible:
         raise ValueError("select one existing release branch")
     existing = any(p["head"] == head and p["base"] == requested for p in pulls)
     return {"target": requested, "preview": "reuse" if existing else "create"}
