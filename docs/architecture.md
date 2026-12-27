@@ -13,7 +13,7 @@
 | Integrated change on `release/**` with HOM disabled | governance and config validation → create PR to main; no cloud operations |
 | Integrated change on `main` | publish → plan → approved exact-plan apply → deploy → tag |
 
-Use PR checks on the actual candidate merge revision; verify integrated revision before deployment. Source/target rules must prohibit direct feature-to-main promotion. Initial creation of release branches from main must not trigger deployment or empty promotion PRs. If multiple releases are eligible, fail closed until an explicit destination is selected. Do not auto-merge. Main and release are protected, zero required third-party approvals for solo development, no bypass. Add required CI checks only after their check names and behavior are verified.
+Use PR checks on the actual candidate merge revision; verify integrated revision before deployment. Source/target rules must prohibit direct feature-to-main promotion. Initial creation of release branches from main must not trigger deployment or empty promotion PRs. If multiple releases are eligible, fail closed until an explicit destination is selected. Workflows never merge and never enable auto-merge; a person may enable it on one pull request. Main and release are protected: `flowaxis-merge` is required, only merge commits are allowed, zero required third-party approvals for solo development, no bypass. See [governance](governance.md#branch-rules). Add other required CI checks only after their check names and behavior are verified.
 
 ## Contract
 

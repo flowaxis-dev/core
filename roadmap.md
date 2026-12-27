@@ -8,7 +8,7 @@ Item 01 · Same-event recovery implemented in the offline receiver. Acceptance r
 
 | Priority | Item | Status | Acceptance |
 | --- | --- | --- | --- |
-| P0 | Organization bootstrap | 14 repositories verified | Verify access and rulesets independently |
+| P0 | Organization bootstrap | 14 repositories verified; `flowaxis-merge` required since 2026-12-27 | Verify access and rulesets independently |
 | P0 | Candidate contract + validator | PR #1 | Positive/negative schema tests; CI on exact SHA |
 | P0 | Community defaults and profile | In review | PR and rendered profile review |
 | P0 | Feature routing + Go | PR #1 integration | Build/test, offline IaC, correct PR gating |

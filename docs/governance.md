@@ -16,8 +16,18 @@ Feature runs with read-only repository permissions. Release and Main are simulat
 
 1. Confirm the intended base and head, diff, two-parent GitHub merge candidate, exact dependency revisions and compatibility. Only development to release/X.Y.Z and same-repository release/X.Y.Z to main qualify. Preparing a branch is never a delivery event.
 2. Inspect the protected base, review threads, risk and recovery notes. Re-run checks if either parent changes. Resolve all conversations. A draft, conflict, missing result, unexpected skip, failure, cancellation or stale run blocks merge. Review workflow changes separately because PR code can modify the checks.
-3. Require flowaxis-merge from the expected GitHub Actions workflow. It aggregates the module tests, candidate route, secret scan and applicable integrations. The Core fixture matrix is release-target only. Main promotion also requires review of the successful release evidence. The job is advisory until an authorized administrator configures required checks. Never require a post-merge deploy as an earlier check.
-4. After review and explicit operator authorization, integrate adapters before Core. Preserve reachability of pinned commits. If the merge strategy changes SHAs, repin the reviewed code and requalify before publication. Promote release to main through a separate reviewed PR. No auto-merge.
+3. Require flowaxis-merge from the expected GitHub Actions workflow. It aggregates the module tests, candidate route, secret scan and applicable integrations. The Core fixture matrix is release-target only. Main promotion also requires review of the successful release evidence. The branch rules below block the merge without it. Never require a post-merge deploy as an earlier check.
+4. After review and explicit operator authorization, integrate adapters before Core. Preserve reachability of pinned commits. Only merge commits are allowed, because squash and rebase would replace the commits that other repositories pin. Promote release to main through a separate reviewed PR. Enabling auto-merge on a pull request is the authorization to merge it, so do it only after the review.
+
+### Branch rules
+
+Since 2026-12-27 the 14 public repositories share these settings. The private `flowaxis-pipeline-proof` has none, because GitHub offers rulesets there only on a paid plan.
+
+- `flowaxis-protected-branches` covers `main` and `release/*`: pull request required, conversations resolved, merge commit only, no deletion, no force push and no bypass. It requires `flowaxis-merge` from GitHub Actions.
+- That check is not required when a branch is created, so that the flow can create `release/X.Y.Z` from `main`. The branch does not have to be up to date with its base, because `main` always has a merge commit that the release does not have.
+- Require only `flowaxis-merge`. Some of the jobs that it aggregates are skipped, depending on the base.
+- Auto-merge is available and a person enables it on each pull request. Do not enable it with `GITHUB_TOKEN`: GitHub starts no workflow for a merge by that token, so the version would get no tag.
+- GitHub deletes the working branch after the merge. Release branches stay.
 
 ### Evidence for the release-target PR
 
