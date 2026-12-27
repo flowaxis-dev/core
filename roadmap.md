@@ -63,3 +63,5 @@ F7 integrated on 2026-12-21. The protected-lambda rehearsal was retired on 2026-
 - Release branches that follow the sandbox in review: an active sandbox creates the release and redirects pull requests from `main`, an inactive one skips it. Next: tag `v2.2.0`, then update the copy of `release-flow.yml` in the consumers and confirm the first redirect on GitHub.
 
 - Pull requests of Dependabot and GitHub Releases with the notice of a manual UPDATE in review. Next: tag `v2.3.0`, which publishes the first Release, then pass `access-template` in `bootstrap` and confirm the first pull request of Dependabot in a consumer.
+
+- Static sites in review: `site-deploy`, `site-rollback` and the Feature route for Node.js. Next: tag `v2.4.0` after `runtime-node` `v0.2.0`, `bootstrap` `v8.4.0`, `cloud-aws` `v7.1.0` and `iac-opentofu` `v3.4.0`, then deliver the first Angular site to a sandbox.

@@ -54,7 +54,7 @@ jobs:
           fi
           if [ -n "$FIXTURE" ]; then
             # Allow only fixed, repository-relative examples.
-            case "$FIXTURE" in examples/aws-lambda|examples/aws-ecs|examples/aws-python|examples/basic) ;; *) exit 1 ;; esac
+            case "$FIXTURE" in examples/aws-lambda|examples/aws-ecs|examples/aws-python|examples/aws-static-site|examples/basic) ;; *) exit 1 ;; esac
           fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -138,6 +138,24 @@ jobs:
         if: needs.source.outputs.language == 'python'
         run: python -I -B runtime/tools/package_python.py "$ROOT/app" "$RUNNER_TEMP/build.zip" --stage build
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: needs.source.outputs.language == 'node'
+        with:
+          repository: flowaxis-dev/runtime-node
+          ref: a34954c66049848aacb1e69ffc2fb0dabe6a0639
+          path: runtime
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: needs.source.outputs.language == 'node'
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Build the site
+        if: needs.source.outputs.language == 'node'
+        env:
+          WORK: ${{ fromJSON(needs.source.outputs.build)['working-directory'] }}
+          OUT: ${{ fromJSON(needs.source.outputs.build).output }}
+        run: python3 runtime/tools/package_site.py "$ROOT/$WORK" "$RUNNER_TEMP/build.zip" --output "$OUT" --stage build
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: flowaxis-dev/core
           ref: ${{ job.workflow_sha }}
@@ -147,7 +165,7 @@ jobs:
         env:
           ARCH: ${{ needs.source.outputs.arch }}
         run: |
-          if [[ "${{ needs.source.outputs.language }}" == python ]]; then
+          if [[ "${{ needs.source.outputs.language }}" != go ]]; then
             digest=$(sha256sum "$RUNNER_TEMP/build.zip" | cut -d ' ' -f 1)
           else
             digest=$(python3 library/tools/validate_zip.py "$RUNNER_TEMP/build.zip" --arch "$ARCH")
@@ -225,6 +243,23 @@ jobs:
       - name: Run Python test
         if: needs.source.outputs.language == 'python'
         run: python -I -B runtime/tools/package_python.py "$ROOT/app" "$RUNNER_TEMP/build.zip" --stage test
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: needs.source.outputs.language == 'node'
+        with:
+          repository: flowaxis-dev/runtime-node
+          ref: a34954c66049848aacb1e69ffc2fb0dabe6a0639
+          path: runtime
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: needs.source.outputs.language == 'node'
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Test the site
+        if: needs.source.outputs.language == 'node'
+        env:
+          WORK: ${{ fromJSON(needs.source.outputs.test)['working-directory'] }}
+        run: python3 runtime/tools/package_site.py "$ROOT/$WORK" --stage test
 
   docker:
     needs: source

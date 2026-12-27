@@ -163,4 +163,46 @@ class ContractV2Tests(unittest.TestCase):
                 self.check()
 
 
+class StaticSiteTests(ContractV2Tests):
+    def setUp(self):
+        self.raw = (ROOT / "examples/delivery/site-pipeline.yaml").read_bytes()
+        self.data = yaml.safe_load(self.raw)
+
+    def test_a_site_has_its_own_block(self):
+        for name in ("sandbox", "prod"):
+            for change in ({"lambda": {"function-name": "x"}}, {"static-site": {}}, {"static-site": {"name": "Web"}}, {"static-site": {"name": "a" * 31}}):
+                with self.subTest(name=name, change=change), self.assertRaises(ValidationError):
+                    self.data = yaml.safe_load(self.raw)
+                    self.data["aws"][name].update(change)
+                    self.check()
+            with self.assertRaises(ValidationError):
+                self.data = yaml.safe_load(self.raw)
+                del self.data["aws"][name]["static-site"]
+                self.check()
+
+    def test_node_builds_sites_only(self):
+        for path, value in ((("deployment", "service"), "lambda"), (("deployment", "service"), "ecs"), (("runtime", "language"), "go"),
+                            (("runtime", "version"), "22.0.0"), (("artifact", "type"), "oci"), (("test", "coverage"), True),
+                            (("test", "script"), "npm test"), (("build", "script"), "npm run build"), (("build", "env"), {}),
+                            (("build", "output"), "../dist"), (("build", "output"), "/dist"), (("build", "output"), "dist/../..")):
+            with self.subTest(path=path, value=value), self.assertRaises(ValidationError):
+                self.data = yaml.safe_load(self.raw)
+                self.data[path[0]][path[1]] = value
+                self.check()
+        self.data = yaml.safe_load(self.raw)
+        del self.data["build"]["output"]
+        with self.assertRaises(ValidationError): self.check()
+
+    def test_a_function_has_no_output_directory(self):
+        data = yaml.safe_load((ROOT / "examples/delivery/pipeline.yaml").read_bytes())
+        data["deployment"]["service"], data["artifact"]["type"] = "ecs", "oci"
+        for name in ("sandbox", "prod"):
+            del data["aws"][name]["lambda"]
+            data["aws"][name]["ecs"] = {"cluster": "c", "service": "s", "container": "c"}
+        self.data = data
+        self.check()
+        data["build"]["output"] = "dist/web"
+        with self.assertRaises(ValidationError): self.check()
+
+
 if __name__ == "__main__": unittest.main()

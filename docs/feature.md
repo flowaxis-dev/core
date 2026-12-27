@@ -1,6 +1,6 @@
 # Feature integration preview
 
-The reusable workflow in .github/workflows/feature.yml runs on a consumer push or pull request via workflow_call. Use a reviewed Core commit and grant only contents and pull-requests read. Leave fixture empty. Core's own release PR matrix selects examples/aws-lambda, examples/aws-ecs and examples/aws-python. The caller selects the event. Feature admits feature/**, feat/**, dev/**, fix, fix/**, chore/** and claude/**, the branches of the release flow, and dependabot/** when Dependabot opened the pull request in the same repository. A pull request goes into release/X.Y.Z, or into main while aws.sandbox is off in pipeline.yaml. Pull requests run against the candidate merge SHA.
+The reusable workflow in .github/workflows/feature.yml runs on a consumer push or pull request via workflow_call. Use a reviewed Core commit and grant only contents and pull-requests read. Leave fixture empty. Core's own release PR matrix selects examples/aws-lambda, examples/aws-ecs, examples/aws-python and examples/aws-static-site. The caller selects the event. Feature admits feature/**, feat/**, dev/**, fix, fix/**, chore/** and claude/**, the branches of the release flow, and dependabot/** when Dependabot opened the pull request in the same repository. A pull request goes into release/X.Y.Z, or into main while aws.sandbox is off in pipeline.yaml. Pull requests run against the candidate merge SHA.
 
 1. Source checks out the caller at github.sha with Git credentials removed. It loads the root pipeline.yaml, validates the selected runtime and engine, checks paths, and emits phase-specific JSON and input digests. The caller cannot choose the adapter checkout refs.
 2. Separate runners build the Linux binary and run mandatory native Go tests. The runtime accepts locked public dependencies and uses the public Go proxy. The script sandbox is separate from native test execution. Use disposable runners only. The test report is JSON lines local to that runner.
@@ -24,7 +24,11 @@ A pull request reads caches from its own ref and its base branch, so the first r
 
 ## Maintaining the pins
 
-Update the helper commit and adapter SHAs in feature.yml together with the compatibility matrix. The Core checkout uses the immutable SHA of the executing reusable workflow. A caller may pin a commit or a tag. For an annotated tag that SHA is the tag object, which must resolve to the checked-out commit, and the evidence record keeps it unchanged. The v1.0.1 tag predates this check and fails in preview. External adapters must match contracts/compatibility.json. Qualify the new pins on all three PR fixtures before release. Re-run the full workflow after a pin or input change. A runner-local build and the read-only preview do not establish trusted provenance for Release.
+Update the helper commit and adapter SHAs in feature.yml together with the compatibility matrix. The Core checkout uses the immutable SHA of the executing reusable workflow. A caller may pin a commit or a tag. For an annotated tag that SHA is the tag object, which must resolve to the checked-out commit, and the evidence record keeps it unchanged. The v1.0.1 tag predates this check and fails in preview. External adapters must match contracts/compatibility.json. Qualify the new pins on all four PR fixtures before release. Re-run the full workflow after a pin or input change. A runner-local build and the read-only preview do not establish trusted provenance for Release.
+
+## Static sites
+
+With `runtime.language: node` the build and test jobs use the packager of `runtime-node` with Node.js 24.24.0. Each job installs from the lockfile without install scripts and has no credentials. The build job turns `build.output` into the ZIP, and its SHA-256 is the evidence. The test job runs the script `test`. There is no npm cache. Only `pipeline.yaml` v2 has sites. The Git tree and both package files are bound by digest.
 
 ## Python and Terraform candidate
 

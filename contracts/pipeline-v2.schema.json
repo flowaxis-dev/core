@@ -25,7 +25,8 @@
         "language": {
           "enum": [
             "go",
-            "python"
+            "python",
+            "node"
           ]
         },
         "version": {
@@ -48,7 +49,9 @@
         },
         "output": {
           "type": "string",
-          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-][a-zA-Z0-9._-]*(?:/[a-zA-Z0-9_-][a-zA-Z0-9._-]*)*$",
+          "description": "File for Go. For Node.js, the directory that npm run build creates, such as dist/web/browser."
         },
         "env": {
           "type": "object",
@@ -206,7 +209,8 @@
           "enum": [
             "lambda",
             "ecs",
-            "ec2"
+            "ec2",
+            "static-site"
           ]
         }
       },
@@ -286,6 +290,20 @@
                   },
                   "required": [
                     "deployment-group"
+                  ],
+                  "additionalProperties": false
+                },
+                "static-site": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$",
+                      "description": "The app of modules/static-site in iac-opentofu. The root knows its own bucket and distribution."
+                    }
+                  },
+                  "required": [
+                    "name"
                   ],
                   "additionalProperties": false
                 }
@@ -370,6 +388,20 @@
                 "deployment-group"
               ],
               "additionalProperties": false
+            },
+            "static-site": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$",
+                  "description": "The app of modules/static-site in iac-opentofu. The root knows its own bucket and distribution."
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -438,6 +470,11 @@
                       "required": [
                         "ec2"
                       ]
+                    },
+                    {
+                      "required": [
+                        "static-site"
+                      ]
                     }
                   ]
                 }
@@ -462,6 +499,11 @@
                       {
                         "required": [
                           "ec2"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "static-site"
                         ]
                       }
                     ]
@@ -525,6 +567,11 @@
                       "required": [
                         "ec2"
                       ]
+                    },
+                    {
+                      "required": [
+                        "static-site"
+                      ]
                     }
                   ]
                 }
@@ -549,6 +596,11 @@
                       {
                         "required": [
                           "ec2"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "static-site"
                         ]
                       }
                     ]
@@ -598,6 +650,11 @@
                       "required": [
                         "ecs"
                       ]
+                    },
+                    {
+                      "required": [
+                        "static-site"
+                      ]
                     }
                   ]
                 }
@@ -622,6 +679,11 @@
                       {
                         "required": [
                           "ecs"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "static-site"
                         ]
                       }
                     ]
@@ -678,6 +740,161 @@
               },
               "working-directory": {
                 "const": "infra"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "deployment": {
+            "properties": {
+              "service": {
+                "const": "static-site"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime": {
+            "properties": {
+              "language": {
+                "const": "node"
+              }
+            }
+          },
+          "artifact": {
+            "properties": {
+              "type": {
+                "const": "zip"
+              }
+            }
+          },
+          "aws": {
+            "properties": {
+              "prod": {
+                "required": [
+                  "static-site"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "lambda"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "ecs"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "ec2"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "sandbox": {
+                "if": {
+                  "required": [
+                    "account"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "static-site"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "lambda"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "ecs"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "ec2"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "runtime": {
+            "properties": {
+              "language": {
+                "const": "node"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime": {
+            "const": {
+              "language": "node",
+              "version": "24.24.0"
+            }
+          },
+          "deployment": {
+            "properties": {
+              "service": {
+                "const": "static-site"
+              }
+            }
+          },
+          "build": {
+            "required": [
+              "output"
+            ],
+            "propertyNames": {
+              "enum": [
+                "working-directory",
+                "output"
+              ]
+            }
+          },
+          "test": {
+            "propertyNames": {
+              "enum": [
+                "working-directory",
+                "coverage"
+              ]
+            },
+            "properties": {
+              "coverage": {
+                "const": false
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "build": {
+            "properties": {
+              "output": {
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
               }
             }
           }

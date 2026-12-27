@@ -16,18 +16,18 @@ class GovernanceTests(unittest.TestCase):
         self.assertEqual(MATRIX["status"], "candidate")
         self.assertEqual(MATRIX["entrypoints"], {"feature": "read-only", "release": "simulation", "main": "simulation"})
         scopes = {"aws-ecs": "build-only", "aws-lambda": "simulated-delivery",
-                  "aws-python": "simulated-delivery"}
+                  "aws-python": "simulated-delivery", "aws-static-site": "build-only"}
         self.assertCountEqual([p["example"] for p in MATRIX["profiles"]], list(scopes))
-        self.assertEqual(set(MATRIX["tools"]), {"go", "opentofu", "python", "terraform"})
+        self.assertEqual(set(MATRIX["tools"]), {"go", "node", "opentofu", "python", "terraform"})
         self.assertEqual(set(MATRIX["adapters"]), {"runtime-go", "iac-opentofu", "cloud-aws",
-                                                   "runtime-python", "iac-terraform"})
+                                                   "runtime-node", "runtime-python", "iac-terraform"})
         for row in MATRIX["profiles"]:
             self.assertEqual(row["scope"], scopes[row["example"]])
             root = ROOT / "examples" / row["example"]
             data = yaml.safe_load((root / "pipeline.yaml").read_bytes())
             result = prepare(root, "feature/compatibility")
             self.assertEqual(data["deployment"]["provider"], "aws")
-            self.assertEqual(data["schema"], MATRIX["schema"])
+            self.assertEqual(data["schema"], row.get("schema", MATRIX["schema"]))
             self.assertEqual(data["deployment"]["service"], row["service"])
             self.assertEqual(data["runtime"]["version"], MATRIX["tools"][row["language"]])
             self.assertEqual(data["infra"]["version"], MATRIX["tools"][row["engine"]])
@@ -37,7 +37,7 @@ class GovernanceTests(unittest.TestCase):
         seen = set()
         for job in wf["jobs"].values():
             for step in job["steps"]:
-                for option, tool in [("go-version", "go"), ("tofu_version", "opentofu"), ("terraform_version", "terraform"), ("python-version", "python")]:
+                for option, tool in [("go-version", "go"), ("tofu_version", "opentofu"), ("terraform_version", "terraform"), ("python-version", "python"), ("node-version", "node")]:
                     if option in step.get("with", {}):
                         seen.add(tool)
                         self.assertEqual(step["with"][option], MATRIX["tools"][tool])
@@ -70,7 +70,7 @@ class GovernanceTests(unittest.TestCase):
         setup = yaml.safe_load((ROOT / ".github/actions/simulation/action.yml").read_bytes())
         for steps, expected in (
             ([s for job in feature["jobs"].values() for s in job["steps"]],
-             {"core", "runtime-go", "runtime-python", "iac-opentofu"}),
+             {"core", "runtime-go", "runtime-node", "runtime-python", "iac-opentofu"}),
             (setup["runs"]["steps"], {"cloud-aws", "iac-opentofu", "runtime-go", "runtime-python"}),
         ):
             repos = {s["with"]["repository"] for s in steps if "repository" in s.get("with", {})}

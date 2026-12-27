@@ -1,0 +1,34 @@
+schema: v2
+project:
+  name: example-web
+runtime:
+  language: node
+  version: "24.24.0"
+build:
+  # Has package.json, with the scripts build and test, and package-lock.json.
+  working-directory: app
+  # Directory that npm run build creates. For Angular: dist/<project>/browser.
+  output: dist/site/browser
+test:
+  coverage: false
+artifact:
+  type: zip
+infra:
+  engine: opentofu
+  version: "1.11.8"
+  working-directory: infra
+  # false: the terraform action plans and applies. true: it plans and destroys.
+  destroy: false
+deployment:
+  provider: aws
+  service: static-site
+aws:
+  # Prefix of the <Prefix>-access stack in both accounts.
+  prefix: fx
+  sandbox:
+    enabled: false
+  prod:
+    account: "222222222222"
+    region: us-east-1
+    static-site:
+      name: example-web

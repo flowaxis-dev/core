@@ -10,10 +10,12 @@ A repository has two GitHub environments, `sandbox` and `prod`, and one workflow
 | Action | What it does |
 |---|---|
 | `lambda-deploy` | Tests, builds and publishes the ZIP, then applies the whole infrastructure root with it. |
+| `site-deploy` | The same for a [static site](#static-site). |
+| `site-rollback` | Returns a static site to the version before the live one, without a build. |
 | `terraform-plan` | Shows the plan. Changes nothing. |
 | `terraform` | `infra.destroy: false` plans and applies. `infra.destroy: true` plans and destroys. |
 
-There is no approval step. The merge into the branch is the decision, so `infra.destroy: true` reaches `prod` only after a merge into `main`. While it is true, `lambda-deploy` stops before publishing and `terraform-plan` says at the top that the next `terraform` destroys.
+There is no approval step. The merge into the branch is the decision, so `infra.destroy: true` reaches `prod` only after a merge into `main`. While it is true, `lambda-deploy`, `site-deploy` and `site-rollback` stop before anything is published and `terraform-plan` says at the top that the next `terraform` destroys.
 
 Copy [`examples/delivery/pipeline.yaml`](../examples/delivery/pipeline.yaml), [`examples/delivery/workflow.yml`](../examples/delivery/workflow.yml) and [`examples/delivery/release-flow.yml`](../examples/delivery/release-flow.yml).
 
@@ -46,7 +48,27 @@ Use `core` at `v2` for `feature.yml` too, because `v1` does not know this schema
 3. **Remove `roles`** and set `aws.prefix`, `schema: v2` and `sandbox`.
 4. **If the repository already delivers**, follow [Migrate to v8](https://github.com/flowaxis-dev/bootstrap/blob/main/cfn/README.md#migrate-to-v8) for the state before the first run. Wait for the confirmation described in [Status](#status) before you copy any state.
 
-The first deploy of a function must be `lambda-deploy`, because before it there is no ZIP in the state.
+The first deploy of a function must be `lambda-deploy`, and of a site `site-deploy`, because before it there is no ZIP in the state.
+
+## Static site
+
+A site that is only files, such as an Angular application with prerendered pages, is delivered like a function. Copy [`examples/delivery/site-pipeline.yaml`](../examples/delivery/site-pipeline.yaml) and [`examples/delivery/site-workflow.yml`](../examples/delivery/site-workflow.yml) instead of the two files above. The workflow names exact versions, because the tags `v2`, `v3` and `v7` stay at their first version, which has no sites.
+
+| Key | Value |
+|---|---|
+| `runtime` | `node` and `24.24.0` |
+| `build.working-directory` | Directory with `package.json` and `package-lock.json` |
+| `build.output` | Directory that `npm run build` creates, such as `dist/mfe-luxor/browser` |
+| `test` | `coverage: false`. The script `test` of `package.json` is required and always runs. |
+| `artifact.type` | `zip` |
+| `deployment.service` | `static-site` |
+| `aws.<environment>.static-site.name` | The `app` of [`modules/static-site`](https://github.com/flowaxis-dev/iac-opentofu#deliver-a-static-site). Up to 30 lowercase letters, digits and hyphens. |
+
+Neither the bucket nor the distribution is in the file: the root creates both and tells the workflow in its output `site`. The build runs `npm ci` without install scripts, from the lockfile and the public registry only. [`runtime-node`](https://github.com/flowaxis-dev/runtime-node) has the rules. Needs `bootstrap` `v8.4`, `cloud-aws` `v7.1` and `iac-opentofu` `v3.4`.
+
+## A root without a function or a site
+
+The actions `terraform-plan` and `terraform` read only `aws` and `infra`, so they also deliver a root that is only infrastructure. Keep `deployment.service: lambda`, write the name of the application in `lambda.function-name`, and do not declare the variable `artifact` in the root. The name is then only a label. See [A root without a function](https://github.com/flowaxis-dev/iac-opentofu#a-root-without-a-function).
 
 ## State and registry
 

@@ -6,7 +6,7 @@ on:
   workflow_call:
     inputs:
       action:
-        description: lambda-deploy, terraform-plan or terraform
+        description: lambda-deploy for a function, site-deploy or site-rollback for a static site, terraform-plan or terraform
         type: string
         required: true
       config:
@@ -21,6 +21,8 @@ on:
         value: ${{ jobs.target.outputs.account }}
       region:
         value: ${{ jobs.target.outputs.region }}
+      service:
+        value: ${{ jobs.target.outputs.service }}
       app:
         value: ${{ jobs.target.outputs.app }}
       project:
@@ -29,12 +31,16 @@ on:
         value: ${{ jobs.target.outputs.prefix }}
       app-directory:
         value: ${{ jobs.target.outputs.app-directory }}
+      output-directory:
+        value: ${{ jobs.target.outputs.output-directory }}
       infra-directory:
         value: ${{ jobs.target.outputs.infra-directory }}
       destroy:
         value: ${{ jobs.target.outputs.destroy }}
       publish:
         value: ${{ jobs.target.outputs.publish }}
+      rollback:
+        value: ${{ jobs.target.outputs.rollback }}
       operation:
         value: ${{ jobs.target.outputs.operation }}
 permissions:
@@ -48,13 +54,16 @@ jobs:
       environment: ${{ steps.target.outputs.environment }}
       account: ${{ steps.target.outputs.account }}
       region: ${{ steps.target.outputs.region }}
+      service: ${{ steps.target.outputs.service }}
       app: ${{ steps.target.outputs.app }}
       project: ${{ steps.target.outputs.project }}
       prefix: ${{ steps.target.outputs.prefix }}
       app-directory: ${{ steps.target.outputs.app-directory }}
+      output-directory: ${{ steps.target.outputs.output-directory }}
       infra-directory: ${{ steps.target.outputs.infra-directory }}
       destroy: ${{ steps.target.outputs.destroy }}
       publish: ${{ steps.target.outputs.publish }}
+      rollback: ${{ steps.target.outputs.rollback }}
       operation: ${{ steps.target.outputs.operation }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
