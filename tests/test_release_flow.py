@@ -280,6 +280,19 @@ class WorkflowTests(unittest.TestCase):
                 self.assertRegex((step.get("uses") or step["run"]).strip(), r"^actions/setup-python@[0-9a-f]{40}$|--require-hashes -r ci-linux-py312\.lock$")
             self.assertTrue((ROOT / re.fullmatch(r"python3? -B (\S+)", run["run"])[1]).is_file())
 
+    def test_only_the_push_that_can_open_a_pull_request_starts_a_runner(self):
+        self.assertEqual(self.flow[True]["workflow_call"]["inputs"]["every-push"], {
+            "description": self.flow[True]["workflow_call"]["inputs"]["every-push"]["description"], "type": "boolean", "default": False})
+        condition = " ".join(self.flow["jobs"]["pull-request"]["if"].split())
+        push, pull = condition.split(" || (github.event_name == 'pull_request'")
+        self.assertEqual(push, "(github.event_name == 'push' && !github.event.deleted && (inputs.every-push || "
+                               "github.event.created || startsWith(github.ref, 'refs/heads/release/')))")
+        # The other events did not change: a new pull request of the same repository, and the merge of a release.
+        self.assertEqual(pull, " && github.event.action != 'closed' && github.event.pull_request.head.repo.id == github.repository_id)")
+        self.assertNotIn("created", self.flow["jobs"]["tag"]["if"])
+        for caller in (self.own, self.example):
+            self.assertNotIn("with", caller["jobs"]["flow"])
+
     def test_core_and_consumers_call_it_the_same_way(self):
         self.assertRegex(self.example["jobs"]["flow"].pop("uses"), r"^flowaxis-dev/core/\.github/workflows/flow\.yml@v[0-9]+\.[0-9]+\.[0-9]+$")
         self.assertEqual(self.own["jobs"]["flow"].pop("uses"), "./.github/workflows/flow.yml")

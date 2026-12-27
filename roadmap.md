@@ -64,6 +64,8 @@ F7 integrated on 2026-12-21. The protected-lambda rehearsal was retired on 2026-
 
 - Pull requests of Dependabot and GitHub Releases with the notice of a manual UPDATE in review. Next: tag `v2.3.0`, which publishes the first Release, then pass `access-template` in `bootstrap` and confirm the first pull request of Dependabot in a consumer.
 
+- Fewer billed runs of the release flow in review: only the push that creates a working branch starts a runner. Next: tag it, update the copy of `release-flow.yml` in the consumers and compare the billed minutes of one week.
+
 - Static sites in review: `site-deploy`, `site-rollback` and the Feature route for Node.js. Next: tag `v2.4.0` after `runtime-node` `v0.2.0`, `bootstrap` `v8.4.0`, `cloud-aws` `v7.1.0` and `iac-opentofu` `v3.4.0`, then deliver the first Angular site to a sandbox.
 
 - Build variables of static sites in review. Next: merge `runtime-node` `v0.3.0`, `iac-opentofu` `v3.5.0` and `cloud-aws` `v7.2.0`, tag `v2.5.0`, then set `PUBLIC_SITE_URL` in `mfe-luxor`.

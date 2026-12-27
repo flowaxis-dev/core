@@ -314,6 +314,12 @@ New `flow.yml`, `tools/release_flow.py` and `tools/release_tag.py`, asked by the
 
 `pipeline.yaml` v2 accepts `runtime.language: node`, `deployment.service: static-site` and the block `static-site` in each environment. The change is additive: every valid file stays valid, and `v1` did not change. `target.yml` has the actions `site-deploy` and `site-rollback` and the outputs `service`, `output-directory` and `rollback`. It refuses an action of another service. Feature builds and tests a site with `runtime-node`. The major tags of the other repositories are older than sites, so the example workflow names exact versions. Contract, target, workflow and Feature tests pass locally. The workflows were not run, no Angular application was built and nothing touched AWS.
 
+## 2026-12-27 - Fewer billed runs of the release flow
+
+Asked by the owner after a measurement of three private consumers from 23 to 27 December: the `pull-request` job of `flow.yml` took 11 seconds and was billed as one minute on every push, 134 of 956 billed minutes, and most runs only found the pull request already open. The job now starts a runner for the push that creates a working branch, for every push to `release/X.Y.Z` and for the pull request events as before. A skipped job is not billed. The new input `every-push` restores the old behaviour. Not covered by itself anymore: a branch created without commits and a branch used again after its pull request was merged, which need a pull request opened by hand. Permissions, the tag job and `tools/release_flow.py` did not change. Unit tests pass locally. The workflow was not run, and the saving was not measured on GitHub yet.
+
+Feature still has five billed jobs for a ZIP. Joining `validate` and `preview` would save one minute for each run, but it would put the read token and the evidence record on the runner that validates the infrastructure of the caller. It was left as it is, pending a decision of the owner.
+
 ## 2026-12-27 - Build variables of static sites
 
 `aws.<environment>.static-site.build-env` in `pipeline.yaml` v2 lists variables `PUBLIC_*` for `npm run build`. The change is additive and optional. `target.yml` has the new output `build-env`, which the caller passes to `site-publish.yml` of `cloud-aws`, and Feature builds with the values of the next environment. Feature pins the packager of `runtime-node` `v0.3.0`. Contract, target, Feature and workflow tests pass locally. The workflows were not run and nothing touched AWS.
