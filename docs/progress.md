@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## Required check and auto-merge
+
+At the owner's request, the 14 public repositories now require `flowaxis-merge` on `main` and `release/*`, accept only merge commits, allow auto-merge and delete the working branch after the merge. The settings were read back from GitHub in all 14. This change only corrects the documents that still called the check advisory. See [the branch rules](governance.md#branch-rules). Not verified yet: a merge by auto-merge and the tag that follows it.
+
 ## Lambda ZIP handoff retired
 
 At the owner's request, `receive-lambda.yml`, `offline/hosted_zip.py` and their tests were removed. The check accepted only the first attempt of a run, so it failed in every pull request that the flow opened and a person released. It was outside `flowaxis-merge` and no delivery used it. The delivery simulation still takes the ZIP that Feature built, and `lambda-publish.yml` of `cloud-aws` still checks the digest of a real one. Older entries below describe the removed check.
