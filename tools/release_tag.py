@@ -1,4 +1,4 @@
-"""Create the version tag of a release that was merged into main. It never moves or deletes a tag."""
+"""Create the version tag and the GitHub Release of a release that was merged into main. It never moves or deletes a tag."""
 import json
 import os
 from pathlib import Path
@@ -10,6 +10,13 @@ NUMBER = r"(?:0|[1-9][0-9]*)"
 BRANCH = re.compile(rf"release/({NUMBER}\.{NUMBER}\.{NUMBER})")
 TITLE = re.compile(rf"release: (v[1-9][0-9]*|v{NUMBER}\.{NUMBER}\.{NUMBER})", re.IGNORECASE)
 TAG = re.compile(rf"v({NUMBER})(?:\.({NUMBER})\.({NUMBER}))?")
+
+TEMPLATE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*(?:/[A-Za-z0-9_-][A-Za-z0-9._-]*)*")
+UPDATE = """> [!IMPORTANT]
+> **This version needs a manual UPDATE of the access stack.** The template of the stack changed since the version before.
+> The merge does not touch the AWS account: update the stack by hand, as the documentation of this repository says.
+
+"""
 
 
 class Refused(ValueError):
@@ -61,13 +68,73 @@ def create(repository, tag, commit, call=api):
     return "created"
 
 
+def before(tag, found):
+    """The version tag that precedes this one, or None."""
+    return max((name for name in found if found[name] < version(tag)), key=found.get, default=None)
+
+
+def missing(reason):
+    return "HTTP 404" in str(reason)
+
+
+def stack_changed(repository, template, tag, commit, call=api):
+    """Whether the template of the access stack differs from the version before. Without a template, never."""
+    if not template:
+        return False
+    if not TEMPLATE.fullmatch(template):
+        raise Refused("access-template is not the path of a file in the repository")
+
+    def blob(ref):
+        return json.loads(call(f"repos/{repository}/contents/{template}?ref={ref}"))["sha"]
+
+    try:
+        current = blob(commit)
+    except Refused as reason:
+        raise Refused("access-template is not a file of this version") if missing(reason) else reason from None
+    previous = before(tag, versions(repository, call))
+    if not previous:
+        return True
+    try:
+        return blob(previous) != current
+    except Refused as reason:
+        if missing(reason):
+            return True
+        raise
+
+
+def publish(repository, tag, update, call=api):
+    """Publish the Release of an existing tag. One that exists stays as it is, because a person may have edited it."""
+    try:
+        call(f"repos/{repository}/releases/tags/{tag}")
+        return "unchanged"
+    except Refused as reason:
+        if not missing(reason):
+            raise
+    previous = before(tag, versions(repository, call))
+    since = ("-f", f"previous_tag_name={previous}") if previous else ()
+    notes = json.loads(call("-X", "POST", f"repos/{repository}/releases/generate-notes", "-f", f"tag_name={tag}", *since))["body"]
+    name = tag + (" - manual UPDATE of the access stack" if update else "")
+    # The limit keeps the text below the size of one argument of a command.
+    body = (UPDATE if update else "") + notes[:30000]
+    call("-X", "POST", f"repos/{repository}/releases", "-f", f"tag_name={tag}", "-f", f"name={name}", "-f", f"body={body}")
+    return "created"
+
+
 def main():
     result = wanted(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()))
     if not result:
         print("Not a merge of release/X.Y.Z into main, so there is no tag")
         return
     tag, commit = result
-    line = f"Tag {tag} {create(os.environ['GITHUB_REPOSITORY'], tag, commit)} on {commit}"
+    repository = os.environ["GITHUB_REPOSITORY"]
+    # Before the tag, because a wrong path must not leave a version without its notice.
+    update = stack_changed(repository, os.environ.get("ACCESS_TEMPLATE", ""), tag, commit)
+    line = f"Tag {tag} {create(repository, tag, commit)} on {commit}"
+    try:
+        line += f". Release {publish(repository, tag, update)}"
+    except Refused as reason:
+        raise Refused(f"{line}, but there is no Release yet. Run this job again. {reason}") from None
+    line += ", with a manual UPDATE of the access stack" if update else ""
     print(line)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
         stream.write(line + "\n")

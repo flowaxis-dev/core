@@ -1,0 +1,15 @@
+# Copy to .github/dependabot.yml. Once a week Dependabot looks for new versions of the FlowAxis workflows and of the
+# other actions. It opens the pull request into main, and the release flow points it at release/X.Y.Z while the sandbox
+# is active. Read the release notes in the pull request before the merge: a version may need a manual UPDATE of the
+# access stack first.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # One pull request for minor and patch versions. A new major gets its own, because it also changes the access stack.
+      flowaxis:
+        patterns: ['flowaxis-dev/*']
+        update-types: [minor, patch]

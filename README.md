@@ -54,7 +54,8 @@ Delivery validation belongs to the consumer repository owner. Each consumer runs
 | The same with `aws.sandbox` off in `pipeline.yaml` | Opens the pull request into `main`, with no release and no tag |
 | Pull request from one of these branches into `main`, with an active sandbox | Changes its base to the open release |
 | Push to `release/X.Y.Z`, which includes the merge of a feature | Opens the pull request into `main`, titled `release: vX.Y.Z` |
-| Merge of `release/X.Y.Z` into `main` | Creates the tag `vX.Y.Z` on the merge commit |
+| Pull request of Dependabot into `main` | Changes its base to the open release, unless `aws.sandbox` is off |
+| Merge of `release/X.Y.Z` into `main` | Creates the tag `vX.Y.Z` on the merge commit and publishes its GitHub Release |
 
 - The open release is the lowest `release/X.Y.Z` that is newer than the latest tag. Without one, the flow creates it from `main`: the next minor version, or the next patch for a fix. After `v1.1.0` that is `release/1.2.0` or `release/1.1.1`. For another version, such as a new major, create the branch yourself first.
 - The flow reads `pipeline.yaml` from the pushed branch. A repository without the file always uses a release and keeps its pull requests as they are. With an invalid file the run fails and creates nothing.
@@ -62,6 +63,25 @@ Delivery validation belongs to the consumer repository owner. Each consumer runs
 - An urgent fix joins the open release. To deliver it first, create by hand a release lower than the open one and newer than the latest tag.
 - A merged pull request titled `release: vA.B.C` or `release: vN` uses that version for the tag instead of the name of the branch.
 - The tag run fails, and changes nothing, when the version exists on another commit or is not newer than the latest tag.
+
+### GitHub Release
+
+The Release has the notes that GitHub generates since the version before. An existing Release is never changed. If the tag was created and the Release was not, the run fails: run the job again.
+
+A repository with an access stack passes the path of its template to `flow.yml`. When that file differs from the version before, the Release says so in the title and in a box at the top. Nothing touches AWS.
+
+```yaml
+    with:
+      access-template: cfn/access/bootstrap-access.yaml
+```
+
+### Dependabot
+
+Copy [`examples/delivery/dependabot.yml`](examples/delivery/dependabot.yml) to `.github/dependabot.yml`. Its pull requests show the notes of each Release, including the box about the manual UPDATE.
+
+- `review.yml` and `feature.yml` accept `dependabot/**` only when Dependabot itself opened the pull request in the same repository. Every other rule stays, so it still goes through a release.
+- Dependabot always opens into `main`, where these checks fail while the sandbox is active. The flow then changes the base. GitHub does not start checks for that change: close the pull request and open it again to run them against the release.
+- Runs that Dependabot starts do not read the secrets of Actions. To use `FLOW_TOKEN` there, save it as a Dependabot secret too. Without it the flow uses `GITHUB_TOKEN`.
 
 Allow GitHub Actions to create pull requests once, in Settings, Actions, General, Workflow permissions. In an organization, allow it there first.
 

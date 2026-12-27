@@ -305,3 +305,7 @@ New `flow.yml`, `tools/release_flow.py` and `tools/release_tag.py`, asked by the
 ## 2026-12-27 - Same branch names in Feature, review and the release flow
 
 `feature.yml` and `review.yml` refused `feat/**`, `chore/**` and `claude/**`, for which `flow.yml` opens pull requests. They now accept the same names, and a test compares the three with the example caller. Feature also accepts a pull request into `main` while `aws.sandbox` is off in `pipeline.yaml`, and still refuses it with an active sandbox. Unit tests pass locally. The workflows were not run.
+
+## 2026-12-27 - Dependabot and GitHub Releases
+
+`review.yml` and `feature.yml` accept `dependabot/**` when the author is `dependabot[bot]` and the branch is in the same repository. The route did not change: `main` still takes only a release, and Feature takes `main` only with the sandbox off. `flow.yml` points the pull request of Dependabot at the open release. `release_tag.py` publishes the GitHub Release after the tag, and the new input `access-template` marks the versions that need a manual UPDATE of the access stack. `examples/delivery/dependabot.yml` is the copy for consumers. Unit tests pass locally, with a simulated GitHub and with the real shell of both route steps. No pull request of Dependabot and no Release went through it yet, and nothing touched AWS.
