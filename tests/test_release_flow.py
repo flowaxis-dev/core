@@ -7,10 +7,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from urllib.parse import unquote
 
 import yaml
 
+from tools import release_flow
 from tools.release_flow import Refused, Repository, advance
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,9 +25,15 @@ class GitHub:
         self.branches = {"main": {0}, **{name.replace("__", "/").replace("_", "."): set(commits) for name, commits in branches.items()}}
         self.tags, self.pulls, self.refuse, self.pipeline = list(tags), [], "", None
 
-    def __call__(self, *arguments):
+    def app(self, *arguments):
+        """A request with the token of the GitHub App."""
+        return self(*arguments, app=True)
+
+    def __call__(self, *arguments, app=False):
         path = unquote(next(a for a in arguments if a.startswith("repos/"))).removeprefix("repos/acme/api/")
         fields = dict(a.split("=", 1) for a in arguments if "=" in a and not a.startswith("repos/"))
+        # The App writes pull requests and nothing else. GITHUB_TOKEN creates the branch, which then starts no workflow.
+        assert app == (arguments[0] == "-X" and path != "git/refs"), arguments
         if arguments[0] == "-X" and path == "git/refs":
             name = fields["ref"].removeprefix("refs/heads/")
             if name in self.branches:
@@ -60,7 +68,7 @@ class GitHub:
         return "".join(f"refs/{'tags' if path.endswith('tags/v') else 'heads'}/{name}\n" for name in names)
 
     def push(self, branch, message="feat: add price\n\nmore", **changes):
-        return advance({"ref": "refs/heads/" + branch, "head_commit": {"message": message}, **changes}, Repository("acme/api", self))
+        return advance({"ref": "refs/heads/" + branch, "head_commit": {"message": message}, **changes}, Repository("acme/api", self, self.app))
 
     def open(self, branch, repo=1, user="someone"):
         """A person opens a pull request into main."""
@@ -69,7 +77,7 @@ class GitHub:
 
     def opened(self, branch, repo=1, user="someone"):
         pull = {"user": {"login": user}, "head": {"ref": branch, "repo": {"id": repo}}, "base": {"ref": "main", "repo": {"id": 1}}}
-        return advance({"action": "opened", "pull_request": pull}, Repository("acme/api", self))
+        return advance({"action": "opened", "pull_request": pull}, Repository("acme/api", self, self.app))
 
     def routes(self):
         return [(p["head"], p["base"], p["title"]) for p in self.pulls]
@@ -126,9 +134,20 @@ class FlowTests(unittest.TestCase):
 
     def test_a_refusal_says_which_setting_is_missing(self):
         github = GitHub(feature__x={0, 1})
-        github.refuse = "GitHub Actions is not permitted to create or approve pull requests"
-        with self.assertRaisesRegex(Refused, "settings of the organization.*FLOW_TOKEN"):
+        github.refuse = "GitHub refused the request: gh: Resource not accessible by integration (HTTP 403)"
+        with self.assertRaisesRegex(Refused, "GitHub App of the flow the permission Pull requests write"):
             github.push("feature/x")
+
+    def test_the_app_never_falls_back_to_the_token_of_the_run(self):
+        self.assertIs(Repository("acme/api").write_pull, release_flow.as_app)
+        with patch.object(release_flow, "api") as call:
+            for environment in ({"GH_TOKEN": "run"}, {"GH_TOKEN": "run", "APP_TOKEN": ""}):
+                with patch.dict(os.environ, environment, clear=True), self.assertRaisesRegex(Refused, "GitHub App is missing"):
+                    release_flow.as_app("x")
+            call.assert_not_called()
+            with patch.dict(os.environ, {"GH_TOKEN": "run", "APP_TOKEN": "app"}, clear=True):
+                release_flow.as_app("x")
+            call.assert_called_once_with("x", token="app")
 
     def test_command_line(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -270,10 +289,10 @@ class WorkflowTests(unittest.TestCase):
     def test_least_permissions_and_no_code_of_the_caller(self):
         self.assertEqual(self.flow["permissions"], {})
         jobs = self.flow["jobs"]
-        self.assertEqual(jobs["pull-request"]["permissions"], {"contents": "write", "pull-requests": "write"})
+        self.assertEqual(jobs["pull-request"]["permissions"], {"contents": "write", "pull-requests": "read"})
         self.assertEqual(jobs["tag"]["permissions"], {"contents": "write"})
-        for job in jobs.values():
-            checkout, *setup, run = job["steps"]
+        for name, job in jobs.items():
+            checkout, *setup, run = job["steps"][3 if name == "pull-request" else 0:]
             self.assertRegex(checkout["uses"], r"^actions/checkout@[0-9a-f]{40}$")
             self.assertEqual(checkout["with"], {"repository": "${{ job.workflow_repository }}", "ref": "${{ job.workflow_sha }}", "persist-credentials": False})
             for step in setup:
@@ -287,11 +306,42 @@ class WorkflowTests(unittest.TestCase):
         push, pull = condition.split(" || (github.event_name == 'pull_request'")
         self.assertEqual(push, "(github.event_name == 'push' && !github.event.deleted && (inputs.every-push || "
                                "github.event.created || startsWith(github.ref, 'refs/heads/release/')))")
-        # The other events did not change: a new pull request of the same repository, and the merge of a release.
-        self.assertEqual(pull, " && github.event.action != 'closed' && github.event.pull_request.head.repo.id == github.repository_id)")
+        # A new pull request of the same repository. One of a release into main, which the App opens, has nothing to do.
+        self.assertEqual(pull, " && github.event.action != 'closed' && github.event.pull_request.head.repo.id == github.repository_id && "
+                               "!startsWith(github.head_ref, 'release/'))")
         self.assertNotIn("created", self.flow["jobs"]["tag"]["if"])
         for caller in (self.own, self.example):
-            self.assertNotIn("with", caller["jobs"]["flow"])
+            self.assertEqual(caller["jobs"]["flow"]["with"], {"app-client-id": "${{ vars.FLOW_APP_CLIENT_ID }}"})
+            self.assertEqual(caller["jobs"]["flow"]["secrets"], {"FLOW_APP_PRIVATE_KEY": "${{ secrets.FLOW_APP_PRIVATE_KEY }}"})
+
+    def test_the_pull_requests_need_the_app_and_the_tag_does_not(self):
+        jobs = self.flow["jobs"]
+        require, token, refused, *_, run = jobs["pull-request"]["steps"]
+        self.assertEqual(require["env"], {"CLIENT_ID": "${{ inputs.app-client-id }}", "PRIVATE_KEY": "${{ secrets.FLOW_APP_PRIVATE_KEY }}"})
+        self.assertRegex(token["uses"], r"^actions/create-github-app-token@[0-9a-f]{40}$")
+        # Only the repository of the run, and only what the pull requests need.
+        self.assertEqual(token["with"], {"client-id": "${{ inputs.app-client-id }}", "private-key": "${{ secrets.FLOW_APP_PRIVATE_KEY }}",
+                                         "permission-contents": "read", "permission-pull-requests": "write"})
+        self.assertEqual(refused["if"], "failure() && steps.app.outcome == 'failure'")
+        self.assertEqual(run["env"], {"GH_TOKEN": "${{ github.token }}", "APP_TOKEN": "${{ steps.app.outputs.token }}"})
+        # The tag must not stop because of the App, so neither value is required by the call.
+        call = self.flow[True]["workflow_call"]
+        self.assertEqual((call["inputs"]["app-client-id"]["default"], call["secrets"]["FLOW_APP_PRIVATE_KEY"]["required"]), ("", False))
+        self.assertNotIn("app", json.dumps(jobs["tag"]).lower().replace("app-", ""))
+
+    def test_a_missing_app_is_named(self):
+        script = self.flow["jobs"]["pull-request"]["steps"][0]["run"]
+        for client, key, actor, words, code in (
+                ("", "", "someone", "Missing the variable FLOW_APP_CLIENT_ID and the secret FLOW_APP_PRIVATE_KEY. No", 1),
+                ("Iv1", "", "someone", "Missing the secret FLOW_APP_PRIVATE_KEY. No", 1),
+                ("", "hidden", "someone", "Missing the variable FLOW_APP_CLIENT_ID. No", 1),
+                ("Iv1", "", "dependabot[bot]", "Missing the secret FLOW_APP_PRIVATE_KEY (Dependabot reads only Dependabot secrets", 1),
+                ("Iv1", "hidden", "someone", "", 0)):
+            with self.subTest(words=words):
+                done = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True, env={
+                    "PATH": os.environ["PATH"], "CLIENT_ID": client, "PRIVATE_KEY": key, "GITHUB_ACTOR": actor})
+                self.assertEqual((done.returncode, done.stderr, words in done.stdout, bool(done.stdout)), (code, "", True, bool(code)))
+                self.assertNotIn("hidden", done.stdout)
 
     def test_core_and_consumers_call_it_the_same_way(self):
         self.assertRegex(self.example["jobs"]["flow"].pop("uses"), r"^flowaxis-dev/core/\.github/workflows/flow\.yml@v[0-9]+\.[0-9]+\.[0-9]+$")

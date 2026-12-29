@@ -10,7 +10,9 @@ jobs:
   flow:
     permissions:
       contents: write
-      pull-requests: write
+      pull-requests: read
     uses: ./.github/workflows/flow.yml
+    with:
+      app-client-id: ${{ vars.FLOW_APP_CLIENT_ID }}
     secrets:
-      FLOW_TOKEN: ${{ secrets.FLOW_TOKEN }}
+      FLOW_APP_PRIVATE_KEY: ${{ secrets.FLOW_APP_PRIVATE_KEY }}

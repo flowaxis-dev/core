@@ -41,8 +41,9 @@ def wanted(event):
     return title[1].lower() if title else "v" + branch[1], pull["merge_commit_sha"]
 
 
-def api(*arguments):
-    done = subprocess.run(["gh", "api", *arguments], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+def api(*arguments, token=None):
+    done = subprocess.run(["gh", "api", *arguments], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+                          env={**os.environ, "GH_TOKEN": token} if token else None)
     if done.returncode:
         raise Refused("GitHub refused the request: " + " ".join(done.stderr.split())[:200])
     return done.stdout
