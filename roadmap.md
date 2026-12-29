@@ -70,4 +70,4 @@ F7 integrated on 2026-12-21. The protected-lambda rehearsal was retired on 2026-
 
 - Build variables of static sites in review. Next: merge `runtime-node` `v0.3.0`, `iac-opentofu` `v3.5.0` and `cloud-aws` `v7.2.0`, tag `v2.5.0`, then set `PUBLIC_SITE_URL` in `mfe-luxor`.
 
-- GitHub App required by the release flow in review. Next: the owner creates the App in each organization, then tag `v3.0.0`, update `release-flow.yml` in the other FlowAxis repositories and in the consumers, and confirm that the checks of the first pull request of the App start alone.
+- GitHub App required by the release flow in review. The App of the owner exists. Next: tag `v3.0.0`, update `release-flow.yml` in the other FlowAxis repositories and in the consumers, and confirm that the checks of the first pull request of the App start alone.

@@ -37,6 +37,9 @@ class Repository:
         """Whether head has commits that base does not have."""
         return json.loads(self.get(f"compare/{quote(base, safe='')}...{quote(head, safe='')}"))["ahead_by"] > 0
 
+    def exists(self, branch):
+        return f"refs/heads/{branch}" in self.call(f"repos/{self.name}/git/matching-refs/heads/{quote(branch)}", "--jq", ".[].ref").split()
+
     def releases(self):
         refs = self.call("--paginate", f"repos/{self.name}/git/matching-refs/heads/release", "--jq", ".[].ref").split()
         return [match[1] for match in (BRANCH.fullmatch(ref.removeprefix("refs/heads/")) for ref in refs) if match]
@@ -129,8 +132,14 @@ def advance(event, repository):
         return f"{head} is a branch name of Dependabot, but another account opened the pull request, so it stays as it is"
     if not release and not updates and not CHANGE.fullmatch(head):
         return f"{head} is not feature/**, feat/**, dev/**, fix/**, chore/**, claude/** or release/X.Y.Z"
-    if not repository.ahead("main", head):
-        return f"{head} has nothing that main does not have"
+    try:
+        if not repository.ahead("main", head):
+            return f"{head} has nothing that main does not have"
+    except Refused as reason:
+        # An old run that is started again after the merge, which deleted the branch.
+        if "HTTP 404" not in str(reason) or repository.exists(head):
+            raise
+        return f"{head} does not exist anymore, so there is nothing to open"
     pulls = repository.waiting(head)
     if pulls:
         if not release and any(found["base"]["ref"] == "main" for found in pulls):
