@@ -53,6 +53,8 @@ class GitHub:
             return json.dumps({"number": len(self.pulls)})
         if path.startswith("compare/"):
             base, head = path.removeprefix("compare/").split("...")
+            if not {base, head} <= set(self.branches):
+                raise Refused("GitHub refused the request: gh: Not Found (HTTP 404)")
             return json.dumps({"ahead_by": len(self.branches[head] - self.branches[base])})
         if path.startswith("pulls?"):
             head = path.partition("head=acme:")[2]
@@ -64,7 +66,7 @@ class GitHub:
             return json.dumps({"content": base64.encodebytes(self.pipeline).decode()})
         if path == "git/ref/heads/main":
             return json.dumps({"object": {"sha": "a" * 40}})
-        names = self.tags if path.endswith("tags/v") else [b for b in self.branches if b.startswith("release/")]
+        names = self.tags if path.endswith("tags/v") else [b for b in self.branches if b.startswith(path.partition("heads/")[2])]
         return "".join(f"refs/{'tags' if path.endswith('tags/v') else 'heads'}/{name}\n" for name in names)
 
     def push(self, branch, message="feat: add price\n\nmore", **changes):
@@ -126,6 +128,16 @@ class FlowTests(unittest.TestCase):
             github.push(branch, **changes)
         self.assertEqual(github.pulls, [])
         self.assertNotIn("release/1.3.0", github.branches)
+
+    def test_an_old_run_of_a_deleted_branch_opens_nothing(self):
+        github = GitHub(["v1.1.0"], feature__gone_2={0, 1})
+        self.assertEqual(github.push("feature/gone"), "feature/gone does not exist anymore, so there is nothing to open")
+        self.assertEqual((github.pulls, len(github.branches)), ([], 2))
+        # Another 404 is still an error.
+        del github.branches["main"]
+        github.branches["feature/x"] = {0, 1}
+        with self.assertRaisesRegex(Refused, "HTTP 404"):
+            github.push("feature/x")
 
     def test_the_commit_message_stays_one_short_title(self):
         github = GitHub(feature__x={0, 1})

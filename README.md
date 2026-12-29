@@ -88,12 +88,12 @@ Copy [`examples/delivery/dependabot.yml`](examples/delivery/dependabot.yml) to `
 
 Required since `v3.0.0`. The App opens and redirects the pull requests, so their checks start without a click on Approve workflows to run. It replaces the secret `FLOW_TOKEN`, and there is no fallback: without the App the `pull-request` job fails, says what is missing and opens nothing. The tag and the Release do not use the App.
 
-1. In the organization, open Settings, Developer settings, GitHub Apps, New GitHub App. Turn the webhook off. Under repository permissions choose Contents: Read-only and Pull requests: Read and write. Keep it installable only on this account.
+1. In the organization or in your account, open Settings, Developer settings, GitHub Apps, New GitHub App. Turn the webhook off. Under repository permissions choose Contents: Read-only and Pull requests: Read and write. Keep it installable only on this account, unless one App serves several organizations: then choose Any account.
 2. Copy the Client ID and generate a private key, which downloads a `.pem` file.
-3. Install the App on the repositories that use the flow.
+3. Install the App on the repositories that use the flow, in each organization.
 4. Save the Client ID as the Actions variable `FLOW_APP_CLIENT_ID` and the whole content of the `.pem` as the Actions secret `FLOW_APP_PRIVATE_KEY`. For Dependabot, save the key as a Dependabot secret with the same name.
 
-Organization variables and secrets do not reach private repositories on GitHub Free. There, save both in each repository. Use one App for each organization, so that a key never reaches another one.
+Organization variables and secrets do not reach private repositories on GitHub Free. There, save both in each repository. One App for several organizations is less work, but its key opens pull requests in all of them. With one App for each organization, a leaked key reaches only that one.
 
 Each run creates a token for its own repository only. It expires in one hour and is revoked when the job ends. The release branch is still created by `GITHUB_TOKEN`, because a branch created by the App would start the workflows that listen to `release/**`.
 
