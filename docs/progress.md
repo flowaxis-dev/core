@@ -2,7 +2,7 @@
 
 ## Required check and auto-merge
 
-At the owner's request, the 14 public repositories now require `flowaxis-merge` on `main` and `release/*`, accept only merge commits, allow auto-merge and delete the working branch after the merge. The settings were read back from GitHub in all 14. This change only corrects the documents that still called the check advisory. See [the branch rules](governance.md#branch-rules). Not verified yet: a merge by auto-merge and the tag that follows it.
+At the owner's request, the 14 public repositories now require `flowaxis-merge` on `main` and `release/*`, accept only merge commits, allow auto-merge and delete the working branch after the merge. The settings were read back from GitHub in all 14. This change only corrects the documents that still called the check advisory. See [the branch rules](governance.md#branch-rules). Verified later: core pull requests 40 and 41 entered by auto-merge that the owner enabled, and the tag and the Release `v2.5.1` followed.
 
 ## Lambda ZIP handoff retired
 
@@ -327,3 +327,7 @@ Feature still has five billed jobs for a ZIP. Joining `validate` and `preview` w
 ## 2026-12-27 - Build variables of static sites
 
 `aws.<environment>.static-site.build-env` in `pipeline.yaml` v2 lists variables `PUBLIC_*` for `npm run build`. The change is additive and optional. `target.yml` has the new output `build-env`, which the caller passes to `site-publish.yml` of `cloud-aws`, and Feature builds with the values of the next environment. Feature pins the packager of `runtime-node` `v0.3.0`. Contract, target, Feature and workflow tests pass locally. The workflows were not run and nothing touched AWS.
+
+## 2026-12-29 - GitHub App required by the release flow
+
+Asked by the owner. The `pull-request` job of `flow.yml` now creates an installation token of a GitHub App from `app-client-id` and `FLOW_APP_PRIVATE_KEY`, for the repository of the run, with contents read and pull requests write. `FLOW_TOKEN` and the fallback to `GITHUB_TOKEN` are gone, so this ships as the major `v3.0.0`. A missing or refused App stops the job with the names of what is missing. `GITHUB_TOKEN` still creates the release branch, so that a new branch starts no delivery, and still creates the tag and the Release. A pull request of a release into `main` no longer starts the job, which had nothing to do there. Unit tests pass locally, with a simulated GitHub and the real shell of the check. No App exists yet: the token, the pull request of the App and the start of its checks were not exercised on GitHub.

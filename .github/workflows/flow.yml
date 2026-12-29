@@ -15,9 +15,14 @@ on:
           branch runs, because a private repository pays one minute for each run that finds its pull request open
         type: boolean
         default: false
+      app-client-id:
+        description: Client ID of the GitHub App that opens the pull requests. Without it the pull-request job fails
+        type: string
+        default: ''
     secrets:
-      FLOW_TOKEN:
-        description: Optional. Token of a GitHub App or person with contents and pull requests write, so that checks start alone
+      # Both are checked in the job and not here, because a missing required value would also stop the tag, which needs no App.
+      FLOW_APP_PRIVATE_KEY:
+        description: Private key of the GitHub App, with contents read and pull requests write. Without it the pull-request job fails
         required: false
 permissions: {}
 jobs:
@@ -27,16 +32,45 @@ jobs:
     if: >-
       (github.event_name == 'push' && !github.event.deleted &&
       (inputs.every-push || github.event.created || startsWith(github.ref, 'refs/heads/release/'))) ||
-      (github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.head.repo.id == github.repository_id)
+      (github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.head.repo.id == github.repository_id &&
+      !startsWith(github.head_ref, 'release/'))
+    # Creates the release branch. A branch created by GITHUB_TOKEN starts no workflow, so nothing is delivered from it.
     permissions:
       contents: write
-      pull-requests: write
+      pull-requests: read
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency:
       group: flow-pull-request-${{ github.repository }}-${{ github.head_ref || github.ref_name }}
       cancel-in-progress: false
     steps:
+      - name: Require the GitHub App
+        env:
+          CLIENT_ID: ${{ inputs.app-client-id }}
+          PRIVATE_KEY: ${{ secrets.FLOW_APP_PRIVATE_KEY }}
+        run: |
+          missing=()
+          [[ -n "$CLIENT_ID" ]] || missing+=("the variable FLOW_APP_CLIENT_ID")
+          [[ -n "$PRIVATE_KEY" ]] || missing+=("the secret FLOW_APP_PRIVATE_KEY")
+          if (( ${#missing[@]} )); then
+            list="${missing[0]}${missing[1]:+ and ${missing[1]}}"
+            [[ "$GITHUB_ACTOR" != 'dependabot[bot]' ]] || list+=" (Dependabot reads only Dependabot secrets, so save the key there too)"
+            echo "::error title=GitHub App is not configured::Missing $list. No pull request was opened. See https://github.com/flowaxis-dev/core#github-app"
+            exit 1
+          fi
+      # Expires in one hour and is revoked when the job ends.
+      - name: Create the token of the GitHub App
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.FLOW_APP_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
+      - name: Explain a refused GitHub App
+        if: failure() && steps.app.outcome == 'failure'
+        run: |
+          echo "::error title=GitHub App was refused::Install the App in $GITHUB_REPOSITORY with Contents read and Pull requests write, and check that the client ID and the private key are of the same App. No pull request was opened. See https://github.com/flowaxis-dev/core#github-app"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: ${{ job.workflow_repository }}
@@ -50,7 +84,8 @@ jobs:
           python -m pip install --only-binary=:all: --require-hashes -r ci-linux-py312.lock
       - name: Open the next pull request
         env:
-          GH_TOKEN: ${{ secrets.FLOW_TOKEN || github.token }}
+          GH_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}
         run: python -B tools/release_flow.py
   tag:
     if: github.event_name == 'pull_request' && github.event.pull_request.merged == true && github.base_ref == 'main' && startsWith(github.head_ref, 'release/')
