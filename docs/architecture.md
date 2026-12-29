@@ -31,5 +31,5 @@ ECS and EC2 require `app/Dockerfile`, context `app/`, no overrides. Feature vali
 - Bind all stages to reviewed commits, artifacts, and destination; resolve promotion versus rebuild across merge commits.
 - Define the cloud adapter ownership boundary between IaC-managed configuration and application deployment to avoid drift and double writes.
 - Qualify read-only plan, private evidence storage, exact-plan approval, and stale-plan rejection; no automatic destroy.
-- Configure GitHub App or scoped automation identity for PR creation, required checks and major tag publishing. No credentials in public repositories.
+- Configure a scoped automation identity for major tag publishing. Pull requests of the release flow already require a [GitHub App](../README.md#github-app). No credentials in public repositories.
 - Do not interpret the candidate schema or local tests as authorization for real AWS writes.

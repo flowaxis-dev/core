@@ -15,13 +15,20 @@ else:
 CHANGE = re.compile(r"(?:feature|feat|dev|fix|chore|claude)/.+|fix")
 DEPENDABOT = re.compile(r"dependabot/.+")
 OPENED = "Opened by the FlowAxis flow."
-HINT = (". Allow GitHub Actions to create pull requests in the Actions settings of the organization and the repository, "
-        "or set the secret FLOW_TOKEN")
+HINT = ". Give the GitHub App of the flow the permission Pull requests write and accept the change in its installation"
+
+
+def as_app(*arguments):
+    """A request of the GitHub App. GitHub holds the checks of a pull request that GITHUB_TOKEN opens, so it never does."""
+    token = os.environ.get("APP_TOKEN")
+    if not token:
+        raise Refused("the token of the GitHub App is missing")
+    return api(*arguments, token=token)
 
 
 class Repository:
-    def __init__(self, name, call=api):
-        self.name, self.call = name, call
+    def __init__(self, name, call=api, write_pull=as_app):
+        self.name, self.call, self.write_pull = name, call, write_pull
 
     def get(self, path, *options):
         return self.call(*options, f"repos/{self.name}/{path}")
@@ -29,6 +36,9 @@ class Repository:
     def ahead(self, base, head):
         """Whether head has commits that base does not have."""
         return json.loads(self.get(f"compare/{quote(base, safe='')}...{quote(head, safe='')}"))["ahead_by"] > 0
+
+    def exists(self, branch):
+        return f"refs/heads/{branch}" in self.call(f"repos/{self.name}/git/matching-refs/heads/{quote(branch)}", "--jq", ".[].ref").split()
 
     def releases(self):
         refs = self.call("--paginate", f"repos/{self.name}/git/matching-refs/heads/release", "--jq", ".[].ref").split()
@@ -77,7 +87,7 @@ class Repository:
         return json.loads(self.get(f"pulls?state=open&head={quote(owner + ':' + head, safe='')}"))
 
     def edit_pull(self, number, field, value):
-        self.call("-X", "PATCH", f"repos/{self.name}/pulls/{number}", "-f", f"{field}={value}")
+        self.write_pull("-X", "PATCH", f"repos/{self.name}/pulls/{number}", "-f", f"{field}={value}")
 
     def redirect(self, head, pulls):
         """Point the pull request into main at the open release. GitHub accepts one per base, so the one of the flow gives way."""
@@ -97,10 +107,10 @@ class Repository:
 
     def open_pull(self, head, base, title, body):
         try:
-            made = json.loads(self.call("-X", "POST", f"repos/{self.name}/pulls", "-f", f"title={title}", "-f", f"head={head}",
-                                        "-f", f"base={base}", "-f", f"body={body}"))
+            made = json.loads(self.write_pull("-X", "POST", f"repos/{self.name}/pulls", "-f", f"title={title}", "-f", f"head={head}",
+                                              "-f", f"base={base}", "-f", f"body={body}"))
         except Refused as reason:
-            raise Refused(f"{reason}{HINT if 'not permitted' in str(reason) else ''}") from None
+            raise Refused(f"{reason}{HINT if 'not accessible' in str(reason) else ''}") from None
         return f"Opened pull request #{made['number']}, {head} into {base}"
 
 
@@ -122,8 +132,14 @@ def advance(event, repository):
         return f"{head} is a branch name of Dependabot, but another account opened the pull request, so it stays as it is"
     if not release and not updates and not CHANGE.fullmatch(head):
         return f"{head} is not feature/**, feat/**, dev/**, fix/**, chore/**, claude/** or release/X.Y.Z"
-    if not repository.ahead("main", head):
-        return f"{head} has nothing that main does not have"
+    try:
+        if not repository.ahead("main", head):
+            return f"{head} has nothing that main does not have"
+    except Refused as reason:
+        # An old run that is started again after the merge, which deleted the branch.
+        if "HTTP 404" not in str(reason) or repository.exists(head):
+            raise
+        return f"{head} does not exist anymore, so there is nothing to open"
     pulls = repository.waiting(head)
     if pulls:
         if not release and any(found["base"]["ref"] == "main" for found in pulls):

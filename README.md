@@ -57,7 +57,7 @@ Delivery validation belongs to the consumer repository owner. Each consumer runs
 | Pull request of Dependabot into `main` | Changes its base to the open release, unless `aws.sandbox` is off |
 | Merge of `release/X.Y.Z` into `main` | Creates the tag `vX.Y.Z` on the merge commit and publishes its GitHub Release |
 
-- Later pushes to a working branch start no runner, so a private repository does not pay a minute for each of them. A branch that was created without commits, or that is used again after its pull request was merged, gets no pull request by itself: open it by hand, into `main` or into the release, or pass `with: every-push: true` to `flow.yml` to run on every push as before.
+- Later pushes to a working branch start no runner, so a private repository does not pay a minute for each of them. A branch that was created without commits, or that is used again after its pull request was merged, gets no pull request by itself: open it by hand, into `main` or into the release, or pass `every-push: true` to `flow.yml` to run on every push as before.
 - The open release is the lowest `release/X.Y.Z` that is newer than the latest tag. Without one, the flow creates it from `main`: the next minor version, or the next patch for a fix. After `v1.1.0` that is `release/1.2.0` or `release/1.1.1`. For another version, such as a new major, create the branch yourself first.
 - The flow reads `pipeline.yaml` from the pushed branch. A repository without the file always uses a release and keeps its pull requests as they are. With an invalid file the run fails and creates nothing.
 - A branch that already has an open pull request keeps it. If the flow opened one into the release and a person then opens another into `main`, the flow closes its own and points the other at the release.
@@ -82,11 +82,22 @@ Copy [`examples/delivery/dependabot.yml`](examples/delivery/dependabot.yml) to `
 
 - `review.yml` and `feature.yml` accept `dependabot/**` only when Dependabot itself opened the pull request in the same repository. Every other rule stays, so it still goes through a release.
 - Dependabot always opens into `main`, where these checks fail while the sandbox is active. The flow then changes the base. GitHub does not start checks for that change: close the pull request and open it again to run them against the release.
-- Runs that Dependabot starts do not read the secrets of Actions. To use `FLOW_TOKEN` there, save it as a Dependabot secret too. Without it the flow uses `GITHUB_TOKEN`.
+- Runs that Dependabot starts do not read the secrets of Actions. Save `FLOW_APP_PRIVATE_KEY` as a Dependabot secret too, or the flow fails on its pull requests.
 
-Allow GitHub Actions to create pull requests once, in Settings, Actions, General, Workflow permissions. In an organization, allow it there first.
+### GitHub App
 
-GitHub holds the checks of a pull request that `GITHUB_TOKEN` opened until a person clicks Approve workflows to run. To start them without the click, save the secret `FLOW_TOKEN` with a token of a GitHub App or a fine-grained personal token that has write access to contents and pull requests. Without the secret everything else works the same.
+Required since `v3.0.0`. The App opens and redirects the pull requests, so their checks start without a click on Approve workflows to run. It replaces the secret `FLOW_TOKEN`, and there is no fallback: without the App the `pull-request` job fails, says what is missing and opens nothing. The tag and the Release do not use the App.
+
+1. In the organization or in your account, open Settings, Developer settings, GitHub Apps, New GitHub App. Turn the webhook off. Under repository permissions choose Contents: Read-only and Pull requests: Read and write. Keep it installable only on this account, unless one App serves several organizations: then choose Any account.
+2. Copy the Client ID and generate a private key, which downloads a `.pem` file.
+3. Install the App on the repositories that use the flow, in each organization.
+4. Save the Client ID as the Actions variable `FLOW_APP_CLIENT_ID` and the whole content of the `.pem` as the Actions secret `FLOW_APP_PRIVATE_KEY`. For Dependabot, save the key as a Dependabot secret with the same name.
+
+Organization variables and secrets do not reach private repositories on GitHub Free. There, save both in each repository. One App for several organizations is less work, but its key opens pull requests in all of them. With one App for each organization, a leaked key reaches only that one.
+
+Each run creates a token for its own repository only. It expires in one hour and is revoked when the job ends. The release branch is still created by `GITHUB_TOKEN`, because a branch created by the App would start the workflows that listen to `release/**`.
+
+To migrate, configure the App first. Then copy `release-flow.yml` again: it has other permissions, the input `app-client-id` and the new secret. A caller that still passes `FLOW_TOKEN` is refused by GitHub, because the secret no longer exists.
 
 The workflow does not merge, does not enable auto-merge, does not move or delete tags and does not check out code of the caller. To make tags permanent, add a ruleset for `v*` that blocks updates and deletions.
 

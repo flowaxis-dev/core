@@ -2,7 +2,8 @@
 # created when it does not exist. With aws.sandbox off in pipeline.yaml, it goes straight into main. A push to
 # release/X.Y.Z opens the one into main, and the merge into main creates the tag vX.Y.Z and its GitHub Release.
 # Only the push that creates a working branch runs the job. A branch created without commits, or used again after its
-# pull request was merged, needs a pull request opened by hand, or `with: every-push: true` below.
+# pull request was merged, needs a pull request opened by hand, or `every-push: true` under `with` below.
+# Needs a GitHub App: the variable FLOW_APP_CLIENT_ID and the secret FLOW_APP_PRIVATE_KEY. See the README of core.
 name: Release flow
 on:
   push:
@@ -15,7 +16,9 @@ jobs:
   flow:
     permissions:
       contents: write
-      pull-requests: write
-    uses: flowaxis-dev/core/.github/workflows/flow.yml@v2.3.0
+      pull-requests: read
+    uses: flowaxis-dev/core/.github/workflows/flow.yml@v3.0.0
+    with:
+      app-client-id: ${{ vars.FLOW_APP_CLIENT_ID }}
     secrets:
-      FLOW_TOKEN: ${{ secrets.FLOW_TOKEN }}
+      FLOW_APP_PRIVATE_KEY: ${{ secrets.FLOW_APP_PRIVATE_KEY }}
