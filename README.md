@@ -17,7 +17,7 @@ python tools/validate_pipeline.py examples/aws-lambda/pipeline.yaml
 No cloud access or deployment is performed. The validator emits a status only. Do not publish actual account identifiers in public examples.
 
 See [adapter decisions](docs/adr/0002-adapters.md) and [progress](docs/progress.md).
-CI uses a hashed CPython 3.12 Linux x86-64 wheel lock.
+CI uses a hashed CPython 3.12 wheel lock for Linux x86-64 and ARM64.
 Check an offline Go package with `python tools/validate_zip.py sample.zip --arch arm64` on Python 3.11+.
 
 ## Feature preview
@@ -44,6 +44,12 @@ Delivery validation belongs to the consumer repository owner. Each consumer runs
 
 `.github/workflows/target.yml` reads the caller's `pipeline.yaml` with `schema: v2` and one action, `lambda-deploy`, `terraform-plan` or `terraform`. The branch decides the environment: `main` is `prod` and `release/**` is `sandbox`. It returns the account, region, prefix, function and operation for the `cloud-aws` and `iac-opentofu` workflows. It has no credentials. Lambda with OpenTofu only. When `sandbox` is disabled it returns `enabled=false` and no target, so the dependent jobs are skipped. See [delivery with `pipeline.yaml` v2](docs/pipeline-v2.md) for the setup, the example and the migration.
 
+The action `.github/actions/target` does the same as a step of a job that the caller already has, which saves one billed job on a private repository. See [target as a step](docs/pipeline-v2.md#target-as-a-step).
+
+## Runner
+
+The reusable workflows run on `ubuntu-24.04` and take `runner: ubuntu-24.04-arm`. See [what works on ARM and what to check first](docs/runners.md).
+
 ## Release flow
 
 `feature/**` to `release/X.Y.Z` to `main` to the tag `vX.Y.Z`. People only merge. `.github/workflows/flow.yml` does the rest. Copy [`examples/delivery/release-flow.yml`](examples/delivery/release-flow.yml) to `.github/workflows/`.
@@ -64,6 +70,49 @@ Delivery validation belongs to the consumer repository owner. Each consumer runs
 - An urgent fix joins the open release. To deliver it first, create by hand a release lower than the open one and newer than the latest tag.
 - A merged pull request titled `release: vA.B.C` or `release: vN` uses that version for the tag instead of the name of the branch.
 - The tag run fails, and changes nothing, when the version exists on another commit or is not newer than the latest tag.
+
+### Draft release
+
+Every merge into `release/X.Y.Z` updates the open pull request into `main`, and the checks of your repository run again. In a private repository those minutes are billed. With `draft-release: true`, since `v3.1.0`, the flow opens that pull request as a draft, and your checks can wait until it is ready. The default is `false`, which changes nothing.
+
+First change the workflow that checks your pull requests, then pass the input in `release-flow.yml`:
+
+```yaml
+on:
+  pull_request:
+    branches: [main, 'release/**']
+    # ready_for_review is not in the default list. Without it the checks never start for the finished release.
+    types: [opened, synchronize, reopened, ready_for_review]
+jobs:
+  quality:
+    if: ${{ !github.event.pull_request.draft }}
+    # ...
+  # The check that the ruleset requires, such as flowaxis-merge. It runs in a draft too, and fails there.
+  merge-gate:
+    needs: [quality]
+    if: always()
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env:
+          RESULT: ${{ needs.quality.result }}
+        run: test "$RESULT" = success
+```
+
+```yaml
+    with:
+      app-client-id: ${{ vars.FLOW_APP_CLIENT_ID }}
+      draft-release: true
+```
+
+When the release is complete, a person clicks Ready for review. The checks run on the last commit, and then the pull request is merged as before, by hand or by auto-merge that a person enables after that click. The tag and the Release do not change.
+
+- Do not put the draft condition on the required check itself. GitHub counts a skipped job as a success, so right after the click it could let the merge pass before the checks start. The gate above costs one short job for each merge into the release. A repository that requires no check can leave it out.
+- The flow never marks the pull request as ready and never turns it back into a draft. After the click, each new merge into the release runs the checks again. To pause them, choose Convert to draft.
+- A person must make the click. The same change made with `GITHUB_TOKEN` starts no workflow.
+- A pull request that is already open stays as it is, and the ones into the release never open as a draft.
+- GitHub Free has no drafts in private repositories. There the flow opens a normal pull request, says so in the run, and the checks run as before.
 
 ### GitHub Release
 

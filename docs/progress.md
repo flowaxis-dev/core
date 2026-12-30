@@ -1,5 +1,13 @@
 # Engineering checkpoint
 
+## Draft release pull request
+
+`flow.yml` has the input `draft-release`, `false` by default. With `true`, the pull request from `release/X.Y.Z` into `main` opens as a draft, so a private consumer can run its checks once, when a person marks it as ready, instead of at every merge into the release. No permission changed, and the flow still never merges, enables auto-merge or marks a pull request as ready. Where GitHub refuses drafts, it opens a normal pull request. Verified by unit tests with a simulated GitHub. Not verified on GitHub yet: the first draft, the checks after the click and the refusal of a private repository on GitHub Free. The required check of the caller must fail in a draft and not be skipped. See [draft release](../README.md#draft-release).
+
+## Choice of the runner
+
+The reusable workflows take `runner`, `ubuntu-24.04` by default or `ubuntu-24.04-arm`. The list is closed, because a free label could send a job with credentials to a self-hosted machine. A run with `self-hosted` failed without starting that job. Library checks now run Feature, except the Lambda fixture that hands over its ZIP, and Review on both. The Release and Main simulations ran on ARM once, from a temporary branch. `custody.yml` stays on x86-64, because its reviewed commit has a lock without ARM. Nothing ran against AWS. See [the runners](runners.md).
+
 ## Required check and auto-merge
 
 At the owner's request, the 14 public repositories now require `flowaxis-merge` on `main` and `release/*`, accept only merge commits, allow auto-merge and delete the working branch after the merge. The settings were read back from GitHub in all 14. This change only corrects the documents that still called the check advisory. See [the branch rules](governance.md#branch-rules). Verified later: core pull requests 40 and 41 entered by auto-merge that the owner enabled, and the tag and the Release `v2.5.1` followed.
@@ -331,3 +339,7 @@ Feature still has five billed jobs for a ZIP. Joining `validate` and `preview` w
 ## 2026-12-29 - GitHub App required by the release flow
 
 Asked by the owner. The `pull-request` job of `flow.yml` now creates an installation token of a GitHub App from `app-client-id` and `FLOW_APP_PRIVATE_KEY`, for the repository of the run, with contents read and pull requests write. `FLOW_TOKEN` and the fallback to `GITHUB_TOKEN` are gone, so this ships as the major `v3.0.0`. A missing or refused App stops the job with the names of what is missing. `GITHUB_TOKEN` still creates the release branch, so that a new branch starts no delivery, and still creates the tag and the Release. A pull request of a release into `main` no longer starts the job, which had nothing to do there. Unit tests pass locally, with a simulated GitHub and the real shell of the check. The owner then created one App for three organizations, and run 52424563472 created and revoked its token in Core. A run of a branch that was already deleted, started again, failed with HTTP 404; it now says that the branch does not exist and succeeds. The first pull request of the App and the start of its checks were not confirmed when this was written.
+
+## 2026-12-30 - Target as a step
+
+Asked by the owner after the consumer Luxor reported 380 billed minutes in December for the separate `target` job. The new composite action `.github/actions/target` does the work of `target.yml` inside a job that the caller already has. Both use `tools/resolve_target.py`, and tests keep their inputs and outputs equal. `target.yml` did not change. The action reads `pipeline.yaml` from the commit of the run through the GitHub API, needs no checkout and leaves the Python of the job alone. It has no AWS credentials, and the trust policy of each role is still the only authorization. It saves a billed minute only when it joins a job that runs anyway.

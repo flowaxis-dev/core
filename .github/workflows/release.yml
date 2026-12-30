@@ -1,11 +1,16 @@
 name: Release simulation
 on:
   workflow_call:
+    inputs:
+      runner:
+        description: Runner of every job, ubuntu-24.04 or ubuntu-24.04-arm. Any other value fails before a job starts
+        type: string
+        default: ubuntu-24.04
 permissions:
   contents: read
 jobs:
   simulate:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ contains(fromJSON('["ubuntu-24.04", "ubuntu-24.04-arm"]'), inputs.runner) && inputs.runner || '' }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803

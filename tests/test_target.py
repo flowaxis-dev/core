@@ -121,6 +121,82 @@ class TargetTests(unittest.TestCase):
                 self.assertEqual("account=111111111111\n" in out.read_text(), code == 0)
 
 
+class ActionTests(unittest.TestCase):
+    """The step does the same as the job of target.yml."""
+
+    def setUp(self):
+        self.action = yaml.safe_load((ROOT / ".github/actions/target/action.yml").read_bytes())
+        self.workflow = yaml.safe_load((ROOT / ".github/workflows/target.yml").read_bytes())
+        self.python, self.target = self.action["runs"]["steps"]
+
+    def test_the_contract_is_the_one_of_the_workflow(self):
+        call = self.workflow[True]["workflow_call"]
+        self.assertEqual({name: (item.get("required", False), item.get("default")) for name, item in self.action["inputs"].items()},
+                         {name: (item.get("required", False), item.get("default")) for name, item in call["inputs"].items()
+                          if name != "runner"})  # a step uses the runner of its job
+        self.assertEqual({name: item["value"] for name, item in self.action["outputs"].items()},
+                         self.workflow["jobs"]["target"]["outputs"])
+
+    def test_the_python_is_pinned_and_leaves_the_caller_alone(self):
+        self.assertIn(self.python["uses"], [step.get("uses") for step in self.workflow["jobs"]["target"]["steps"]])
+        self.assertEqual(self.python["with"], {"python-version": "3.12", "update-environment": False})
+        self.assertNotIn("${{", self.target["run"])  # inputs reach the shell only as variables
+
+    def run_step(self, config="pipeline.yaml", ref=RELEASE, action="terraform", status=0):
+        """Run the real shell. Only the network is replaced: curl, and pip inside the Python of the step."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            for name, body in (("curl", 'cat > "$TMP_DIR/stdin"; printf "%s\\n" "$@" > "$TMP_DIR/args"\n'
+                                        'while [ "$1" != --output ]; do shift; done\ncp "$SOURCE" "$2"; exit "$STATUS"'),
+                               ("python", 'if [ "$1" = -m ]; then printf "%s\\n" "$@" > "$TMP_DIR/pip"; exit; fi\n'
+                                          'unset PYTHONPATH; exec "$REAL_PYTHON" "$@"')):
+                (tmp / name).write_text("#!/bin/bash\n" + body + "\n")
+                (tmp / name).chmod(0o755)
+            (tmp / "out").touch()
+            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "TMP_DIR": str(tmp), "SOURCE": str(EXAMPLE),
+                   "STATUS": str(status), "REAL_PYTHON": sys.executable, "PYTHON": str(tmp / "python"),
+                   "ACTION_PATH": str(ROOT / ".github/actions/target"), "ACTION": action, "CONFIG": config,
+                   "TOKEN": "secret-token", "RUNNER_TEMP": str(tmp), "GITHUB_OUTPUT": str(tmp / "out"), "GITHUB_REF": ref,
+                   "GITHUB_SHA": "a" * 40, "GITHUB_REPOSITORY": "example/api", "GITHUB_API_URL": "https://api.example.com"}
+            done = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", self.target["run"]],
+                                  env=env, capture_output=True, text=True)
+            self.assertEqual(list(tmp.glob("flowaxis-target.*")), [])
+            self.assertNotIn("secret-token", done.stdout + done.stderr)
+            read = {name: (tmp / name).read_text() if (tmp / name).exists() else "" for name in ("args", "stdin", "pip", "out")}
+            return done, read
+
+    def test_reads_the_commit_of_the_run_and_returns_the_same_outputs(self):
+        done, read = self.run_step("apps/api/pipeline.yaml")
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "TARGET=ENABLED"), done.stderr)
+        self.assertEqual(dict(line.split("=", 1) for line in read["out"].splitlines()),
+                         resolve(EXAMPLE.read_bytes(), RELEASE, "terraform"))
+        self.assertIn(f"https://api.example.com/repos/example/api/contents/apps/api/pipeline.yaml?ref={'a' * 40}\n", read["args"])
+        self.assertNotIn("secret-token", read["args"])  # other processes can see arguments
+        self.assertIn("Bearer secret-token", read["stdin"])
+        self.assertIn("--require-hashes\n", read["pip"])
+        self.assertIn("ci-linux-py312.lock", read["pip"])
+
+    def test_fails_closed(self):
+        for change, message in (({"config": "../../other/repo"}, "plain path"), ({"config": "a?ref=main"}, "plain path"),
+                                ({"config": "/etc/passwd"}, "plain path"), ({"config": ""}, "plain path"),
+                                ({"config": "a\nb"}, "plain path"), ({"status": 22}, "contents: read"),
+                                ({"ref": "refs/heads/feature/x"}, "only main"), ({"action": "destroy"}, "unknown action")):
+            with self.subTest(change):
+                done, read = self.run_step(**change)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn(message, done.stdout)
+                self.assertEqual(read["out"], "")
+
+    def test_the_documented_job_feeds_the_example_workflow(self):
+        text = (ROOT / "docs/pipeline-v2.md").read_text(encoding="utf-8").split("## Target as a step", 1)[1]
+        job = yaml.safe_load(text.split("```yaml\n", 1)[1].split("```", 1)[0])["target"]
+        example = (ROOT / "examples/delivery/workflow.yml").read_text(encoding="utf-8")
+        self.assertEqual(set(job["outputs"]), set(re.findall(r"needs\.target\.outputs\.([a-z-]+)", example)))
+        for name, value in job["outputs"].items():
+            self.assertEqual(value, self.action["outputs"][name]["value"])
+        self.assertEqual(job["permissions"], {"contents": "read"})
+
+
 class ExampleWorkflowTests(unittest.TestCase):
     """The caller that repositories copy, against the outputs that target.yml really has."""
 

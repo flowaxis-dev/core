@@ -121,3 +121,20 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(download["with"], {"name": name, "path": "${{ runner.temp }}/feature-zip",
                                             "skip-decompress": True, "digest-mismatch": "error"})
         self.assertLess(steps.index(download), next(i for i, s in enumerate(steps) if s.get("id") == "declared"))
+
+
+class RunnerTests(unittest.TestCase):
+    """A free label could send a job with credentials to a self-hosted machine."""
+
+    def test_every_job_takes_the_runner_from_a_closed_list(self):
+        expression = """${{ contains(fromJSON('["ubuntu-24.04", "ubuntu-24.04-arm"]'), inputs.runner) && inputs.runner || '' }}"""
+        found = set()
+        for path in (Path(__file__).resolve().parents[1] / ".github/workflows").glob("*.yml"):
+            workflow = yaml.load(path.read_text(encoding="utf-8"), yaml.BaseLoader)
+            if "workflow_call" not in workflow["on"] or path.stem == "custody":
+                continue
+            found.add(path.stem)
+            runner = workflow["on"]["workflow_call"]["inputs"]["runner"]
+            self.assertEqual((runner["type"], runner["default"]), ("string", "ubuntu-24.04"), path.name)
+            self.assertEqual({job["runs-on"] for job in workflow["jobs"].values()}, {expression}, path.name)
+        self.assertEqual(found, {"feature", "flow", "main", "release", "review", "target"})

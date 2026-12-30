@@ -15,10 +15,20 @@ on:
           branch runs, because a private repository pays one minute for each run that finds its pull request open
         type: boolean
         default: false
+      draft-release:
+        description: >-
+          True opens the pull request of a release into main as a draft, so the checks of the caller can wait until a person
+          marks it as ready for review. The flow never marks it. Where the plan of the repository has no drafts, it opens as usual
+        type: boolean
+        default: false
       app-client-id:
         description: Client ID of the GitHub App that opens the pull requests. Without it the pull-request job fails
         type: string
         default: ''
+      runner:
+        description: Runner of every job, ubuntu-24.04 or ubuntu-24.04-arm. Any other value fails before a job starts
+        type: string
+        default: ubuntu-24.04
     secrets:
       # Both are checked in the job and not here, because a missing required value would also stop the tag, which needs no App.
       FLOW_APP_PRIVATE_KEY:
@@ -38,7 +48,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
-    runs-on: ubuntu-24.04
+    runs-on: ${{ contains(fromJSON('["ubuntu-24.04", "ubuntu-24.04-arm"]'), inputs.runner) && inputs.runner || '' }}
     timeout-minutes: 5
     concurrency:
       group: flow-pull-request-${{ github.repository }}-${{ github.head_ref || github.ref_name }}
@@ -86,12 +96,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           APP_TOKEN: ${{ steps.app.outputs.token }}
+          DRAFT_RELEASE: ${{ inputs.draft-release }}
         run: python -B tools/release_flow.py
   tag:
     if: github.event_name == 'pull_request' && github.event.pull_request.merged == true && github.base_ref == 'main' && startsWith(github.head_ref, 'release/')
     permissions:
       contents: write
-    runs-on: ubuntu-24.04
+    runs-on: ${{ contains(fromJSON('["ubuntu-24.04", "ubuntu-24.04-arm"]'), inputs.runner) && inputs.runner || '' }}
     timeout-minutes: 5
     concurrency:
       group: flow-tag-${{ github.repository }}

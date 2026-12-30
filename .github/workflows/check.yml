@@ -36,9 +36,11 @@ jobs:
       fail-fast: false
       matrix:
         fixture: [examples/aws-ecs, examples/aws-python, examples/aws-static-site]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
     uses: ./.github/workflows/feature.yml
     with:
       fixture: ${{ matrix.fixture }}
+      runner: ${{ matrix.runner }}
   delivery-simulation:
     needs: lambda-feature
     if: >-
@@ -116,9 +118,14 @@ jobs:
       contents: read
     uses: ./.github/workflows/main.yml
   review:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
     permissions:
       contents: read
     uses: ./.github/workflows/review.yml
+    with:
+      runner: ${{ matrix.runner }}
   custody:
     permissions:
       contents: read
