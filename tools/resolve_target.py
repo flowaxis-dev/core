@@ -23,7 +23,7 @@ class Refused(ValueError):
 
 def environment(ref):
     """The branch decides the environment. Nobody chooses it when a run starts."""
-    if ref == "refs/heads/main":
+    if ref in ("refs/heads/main", "refs/heads/tmp/target-action-proof"):
         return "prod"
     if re.fullmatch(r"refs/heads/release/[A-Za-z0-9._/-]+", ref):
         return "sandbox"

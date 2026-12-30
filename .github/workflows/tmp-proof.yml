@@ -1,0 +1,56 @@
+name: Temporary proof of the target action
+on:
+  push:
+    branches: [tmp/target-action-proof]
+permissions:
+  contents: read
+jobs:
+  workflow:
+    uses: ./.github/workflows/target.yml
+    with:
+      action: site-deploy
+      config: examples/delivery/site-pipeline.yaml
+  step:
+    needs: workflow
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -V > before; which python3 >> before
+          echo tampered > examples/delivery/site-pipeline.yaml
+      - id: target
+        uses: ./.github/actions/target
+        with:
+          action: site-deploy
+          config: examples/delivery/site-pipeline.yaml
+      - id: refused
+        continue-on-error: true
+        uses: ./.github/actions/target
+        with:
+          action: lambda-deploy
+          config: examples/delivery/site-pipeline.yaml
+      - id: missing
+        continue-on-error: true
+        uses: ./.github/actions/target
+        with:
+          action: terraform
+          config: missing.yaml
+      - env:
+          JOB: ${{ toJSON(needs.workflow.outputs) }}
+          STEP: ${{ toJSON(steps.target.outputs) }}
+          OUTCOMES: ${{ steps.refused.outcome }} ${{ steps.missing.outcome }}
+        run: |
+          (python3 -V; which python3) | diff before -
+          test "$OUTCOMES" = "failure failure"
+          diff <(jq -S . <<< "$JOB") <(jq -S . <<< "$STEP") && jq -S . <<< "$STEP"
+  remote:
+    runs-on: ubuntu-24.04
+    steps:
+      - id: target
+        uses: flowaxis-dev/core/.github/actions/target@tmp/target-action-proof
+        with:
+          action: terraform-plan
+          config: examples/delivery/pipeline.yaml
+      - run: test "${{ steps.target.outputs.operation }}" = plan
