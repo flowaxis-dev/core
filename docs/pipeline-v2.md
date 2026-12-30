@@ -50,6 +50,52 @@ Use `core` at `v2` for `feature.yml` too, because `v1` does not know this schema
 
 The first deploy of a function must be `lambda-deploy`, and of a site `site-deploy`, because before it there is no ZIP in the state.
 
+## Target as a step
+
+`target.yml` is a job of its own, and on a private repository GitHub bills every job as at least one minute. When the caller already has a small job of its own before the delivery, such as one that checks the sandbox, use the action [`target`](../.github/actions/target/action.yml) as a step of that job. It takes the same inputs, runs the same validation and has the same outputs. `target.yml` did not change and stays supported.
+
+```yaml
+  target:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      enabled: ${{ steps.target.outputs.enabled }}
+      environment: ${{ steps.target.outputs.environment }}
+      account: ${{ steps.target.outputs.account }}
+      region: ${{ steps.target.outputs.region }}
+      prefix: ${{ steps.target.outputs.prefix }}
+      project: ${{ steps.target.outputs.project }}
+      app: ${{ steps.target.outputs.app }}
+      app-directory: ${{ steps.target.outputs.app-directory }}
+      infra-directory: ${{ steps.target.outputs.infra-directory }}
+      destroy: ${{ steps.target.outputs.destroy }}
+      publish: ${{ steps.target.outputs.publish }}
+      operation: ${{ steps.target.outputs.operation }}
+    steps:
+      # The steps of the job that already exists go here, each with its own condition.
+      - id: target
+        uses: flowaxis-dev/core/.github/actions/target@v3.1.0
+        with:
+          action: ${{ inputs.action }}
+```
+
+To adopt it:
+
+1. Remove the job that calls `target.yml`. Name the job that stays `target`, so that `needs.target.outputs` keeps working in the other jobs.
+2. Move the `if` of the old job to its steps. A skipped job has no outputs, and then nothing is delivered.
+3. Declare the outputs that the other jobs read. A static site also needs `service`, `output-directory`, `build-env` and `rollback`.
+4. Take the name of the removed job out of `needs` and `if` in the other jobs. A check that fails now fails `target`, and the examples already require `needs.target.result == 'success'`.
+
+What to know before:
+
+- It saves the minute only when it joins a job that runs anyway. On its own in a new job it costs the same as `target.yml`. A run in which the other job used to be skipped also costs the same.
+- The next jobs of the examples call reusable workflows, which take no steps of the caller. The action does not go into `publish`, `plan` or `deploy`.
+- Do not put it after steps that run code of the repository, such as a build or tests, because they share the runner. The action reads `pipeline.yaml` from the commit of the run and not from the working directory, but a step before it can still change the runner.
+- The job needs `contents: read` and no checkout. The runner must be Linux x64. The Python of the job is not changed.
+- The boundary is the same: the outputs only select a target, and the trust policy of each AWS role authorizes the access. The action needs neither `id-token: write` nor secrets.
+
 ## Static site
 
 A site that is only files, such as an Angular application with prerendered pages, is delivered like a function. Copy [`examples/delivery/site-pipeline.yaml`](../examples/delivery/site-pipeline.yaml) and [`examples/delivery/site-workflow.yml`](../examples/delivery/site-workflow.yml) instead of the two files above. The workflow names exact versions, because the tags `v2`, `v3` and `v7` stay at their first version, which has no sites.

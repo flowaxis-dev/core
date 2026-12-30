@@ -1,0 +1,98 @@
+name: Resolve target
+# The same as target.yml, as a step of a job that the caller already has. No credentials of AWS.
+# The branch decides the environment: main is prod, release/** is sandbox.
+# The outputs select a target. Only the trust policy of each AWS role authorizes access.
+description: Read one AWS target from the pipeline.yaml of the commit of the run.
+inputs:
+  action:
+    description: lambda-deploy for a function, site-deploy or site-rollback for a static site, terraform-plan or terraform
+    required: true
+  config:
+    description: Path of the file in the repository
+    default: pipeline.yaml
+outputs:
+  enabled:
+    description: false when the sandbox is off. The other outputs of the target are then empty.
+    value: ${{ steps.target.outputs.enabled }}
+  environment:
+    description: sandbox or prod, decided by the branch
+    value: ${{ steps.target.outputs.environment }}
+  account:
+    description: AWS account ID
+    value: ${{ steps.target.outputs.account }}
+  region:
+    description: AWS region
+    value: ${{ steps.target.outputs.region }}
+  service:
+    description: lambda or static-site
+    value: ${{ steps.target.outputs.service }}
+  app:
+    description: Function or site name
+    value: ${{ steps.target.outputs.app }}
+  project:
+    description: Project name
+    value: ${{ steps.target.outputs.project }}
+  prefix:
+    description: Prefix of the access stack
+    value: ${{ steps.target.outputs.prefix }}
+  app-directory:
+    description: Directory of the application
+    value: ${{ steps.target.outputs.app-directory }}
+  output-directory:
+    description: Directory that the build of a static site creates
+    value: ${{ steps.target.outputs.output-directory }}
+  build-env:
+    description: JSON object with the variables PUBLIC_* of the environment, for npm run build of a static site
+    value: ${{ steps.target.outputs.build-env }}
+  infra-directory:
+    description: OpenTofu root module
+    value: ${{ steps.target.outputs.infra-directory }}
+  destroy:
+    description: true when infra.destroy is true
+    value: ${{ steps.target.outputs.destroy }}
+  publish:
+    description: true when the action publishes a new ZIP
+    value: ${{ steps.target.outputs.publish }}
+  rollback:
+    description: true for site-rollback
+    value: ${{ steps.target.outputs.rollback }}
+  operation:
+    description: plan, apply or destroy
+    value: ${{ steps.target.outputs.operation }}
+runs:
+  using: composite
+  steps:
+    # The Python of the caller stays as it is.
+    - id: python
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      with:
+        python-version: '3.12'
+        update-environment: false
+    - name: Validate pipeline.yaml and select the target
+      id: target
+      shell: bash
+      env:
+        ACTION: ${{ inputs.action }}
+        ACTION_PATH: ${{ github.action_path }}
+        CONFIG: ${{ inputs.config }}
+        PYTHON: ${{ steps.python.outputs.python-path }}
+        TOKEN: ${{ github.token }}
+      run: |
+        case "$CONFIG" in
+          '' | /* | *..* | *[!A-Za-z0-9._/-]*) echo "::error::config must be a plain path inside the repository"; exit 1 ;;
+        esac
+        # GitHub downloads the whole repository of an action, at the version that the caller pinned.
+        library="$ACTION_PATH/../../.."
+        work=$(mktemp -d "$RUNNER_TEMP/flowaxis-target.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
+        # From the commit, not from the working directory, which an earlier step may have changed.
+        if ! printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" | curl --config - --fail --silent --show-error \
+          --retry 3 --max-time 60 --header 'Accept: application/vnd.github.raw+json' --output "$work/pipeline.yaml" \
+          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/contents/$CONFIG?ref=$GITHUB_SHA"; then
+          echo "::error::could not read $CONFIG at the commit of the run. The job needs the permission contents: read"
+          exit 1
+        fi
+        unset TOKEN
+        "$PYTHON" -m pip --isolated install --quiet --disable-pip-version-check --only-binary=:all: --require-hashes \
+          --target "$work/packages" -r "$library/ci-linux-py312.lock"
+        PYTHONPATH="$work/packages" "$PYTHON" -B "$library/tools/resolve_target.py" "$work/pipeline.yaml" "$ACTION"
