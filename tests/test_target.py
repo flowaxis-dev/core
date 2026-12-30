@@ -132,7 +132,8 @@ class ActionTests(unittest.TestCase):
     def test_the_contract_is_the_one_of_the_workflow(self):
         call = self.workflow[True]["workflow_call"]
         self.assertEqual({name: (item.get("required", False), item.get("default")) for name, item in self.action["inputs"].items()},
-                         {name: (item.get("required", False), item.get("default")) for name, item in call["inputs"].items()})
+                         {name: (item.get("required", False), item.get("default")) for name, item in call["inputs"].items()
+                          if name != "runner"})  # a step uses the runner of its job
         self.assertEqual({name: item["value"] for name, item in self.action["outputs"].items()},
                          self.workflow["jobs"]["target"]["outputs"])
 

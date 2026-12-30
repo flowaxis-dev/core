@@ -17,7 +17,7 @@ python tools/validate_pipeline.py examples/aws-lambda/pipeline.yaml
 No cloud access or deployment is performed. The validator emits a status only. Do not publish actual account identifiers in public examples.
 
 See [adapter decisions](docs/adr/0002-adapters.md) and [progress](docs/progress.md).
-CI uses a hashed CPython 3.12 Linux x86-64 wheel lock.
+CI uses a hashed CPython 3.12 wheel lock for Linux x86-64 and ARM64.
 Check an offline Go package with `python tools/validate_zip.py sample.zip --arch arm64` on Python 3.11+.
 
 ## Feature preview
@@ -45,6 +45,10 @@ Delivery validation belongs to the consumer repository owner. Each consumer runs
 `.github/workflows/target.yml` reads the caller's `pipeline.yaml` with `schema: v2` and one action, `lambda-deploy`, `terraform-plan` or `terraform`. The branch decides the environment: `main` is `prod` and `release/**` is `sandbox`. It returns the account, region, prefix, function and operation for the `cloud-aws` and `iac-opentofu` workflows. It has no credentials. Lambda with OpenTofu only. When `sandbox` is disabled it returns `enabled=false` and no target, so the dependent jobs are skipped. See [delivery with `pipeline.yaml` v2](docs/pipeline-v2.md) for the setup, the example and the migration.
 
 The action `.github/actions/target` does the same as a step of a job that the caller already has, which saves one billed job on a private repository. See [target as a step](docs/pipeline-v2.md#target-as-a-step).
+
+## Runner
+
+The reusable workflows run on `ubuntu-24.04` and take `runner: ubuntu-24.04-arm`. See [what works on ARM and what to check first](docs/runners.md).
 
 ## Release flow
 

@@ -93,7 +93,7 @@ What to know before:
 - It saves the minute only when it joins a job that runs anyway. On its own in a new job it costs the same as `target.yml`. A run in which the other job used to be skipped also costs the same.
 - The next jobs of the examples call reusable workflows, which take no steps of the caller. The action does not go into `publish`, `plan` or `deploy`.
 - Do not put it after steps that run code of the repository, such as a build or tests, because they share the runner. The action reads `pipeline.yaml` from the commit of the run and not from the working directory, but a step before it can still change the runner.
-- The job needs `contents: read` and no checkout. The runner must be Linux x64. The Python of the job is not changed.
+- The job needs `contents: read` and no checkout. The runner must be Linux x64 or ARM64. The Python of the job is not changed.
 - The boundary is the same: the outputs only select a target, and the trust policy of each AWS role authorizes the access. The action needs neither `id-token: write` nor secrets.
 
 ## Static site
