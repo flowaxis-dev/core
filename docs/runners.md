@@ -2,6 +2,8 @@
 
 Every reusable workflow of `core`, `cloud-aws` and `iac-opentofu` takes the optional input `runner`. It applies to every job of that workflow. The one exception is `custody.yml`, below.
 
+The actions `core/.github/actions/target` and `iac-opentofu/.github/actions/infra` have no such input: a step uses the runner of its job. Both take either architecture.
+
 ```yaml
     with:
       runner: ubuntu-24.04-arm
