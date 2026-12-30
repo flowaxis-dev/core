@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## Choice of the runner
+
+The reusable workflows take `runner`, `ubuntu-24.04` by default or `ubuntu-24.04-arm`. The list is closed, because a free label could send a job with credentials to a self-hosted machine. A run with `self-hosted` failed without starting that job. Library checks now run Feature, except the Lambda fixture that hands over its ZIP, and Review on both. The Release and Main simulations ran on ARM once, from a temporary branch. `custody.yml` stays on x86-64, because its reviewed commit has a lock without ARM. Nothing ran against AWS. See [the runners](runners.md).
+
 ## Required check and auto-merge
 
 At the owner's request, the 14 public repositories now require `flowaxis-merge` on `main` and `release/*`, accept only merge commits, allow auto-merge and delete the working branch after the merge. The settings were read back from GitHub in all 14. This change only corrects the documents that still called the check advisory. See [the branch rules](governance.md#branch-rules). Verified later: core pull requests 40 and 41 entered by auto-merge that the owner enabled, and the tag and the Release `v2.5.1` followed.

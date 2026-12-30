@@ -19,6 +19,10 @@ on:
         description: Client ID of the GitHub App that opens the pull requests. Without it the pull-request job fails
         type: string
         default: ''
+      runner:
+        description: Runner of every job, ubuntu-24.04 or ubuntu-24.04-arm. Any other value fails before a job starts
+        type: string
+        default: ubuntu-24.04
     secrets:
       # Both are checked in the job and not here, because a missing required value would also stop the tag, which needs no App.
       FLOW_APP_PRIVATE_KEY:
@@ -38,7 +42,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
-    runs-on: ubuntu-24.04
+    runs-on: ${{ contains(fromJSON('["ubuntu-24.04", "ubuntu-24.04-arm"]'), inputs.runner) && inputs.runner || '' }}
     timeout-minutes: 5
     concurrency:
       group: flow-pull-request-${{ github.repository }}-${{ github.head_ref || github.ref_name }}
@@ -91,7 +95,7 @@ jobs:
     if: github.event_name == 'pull_request' && github.event.pull_request.merged == true && github.base_ref == 'main' && startsWith(github.head_ref, 'release/')
     permissions:
       contents: write
-    runs-on: ubuntu-24.04
+    runs-on: ${{ contains(fromJSON('["ubuntu-24.04", "ubuntu-24.04-arm"]'), inputs.runner) && inputs.runner || '' }}
     timeout-minutes: 5
     concurrency:
       group: flow-tag-${{ github.repository }}
