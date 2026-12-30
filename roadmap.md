@@ -72,4 +72,6 @@ F7 integrated on 2026-12-21. The protected-lambda rehearsal was retired on 2026-
 
 - GitHub App required by the release flow in review. The App of the owner exists. Next: tag `v3.0.0`, update `release-flow.yml` in the other FlowAxis repositories and in the consumers, and confirm that the checks of the first pull request of the App start alone.
 
+- Draft pull request of a release, by the input `draft-release`, in review. Next: tag `v3.1.0`, change the checks and `release-flow.yml` of one private consumer, confirm the draft and the checks after Ready for review, then compare the billed minutes.
+
 - `target.yml` also as the composite action `.github/actions/target` in review. Next: tag `v3.1.0`, join it to an existing job in the consumers and compare the billed minutes.

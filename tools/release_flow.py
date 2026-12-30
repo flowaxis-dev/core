@@ -15,6 +15,8 @@ else:
 CHANGE = re.compile(r"(?:feature|feat|dev|fix|chore|claude)/.+|fix")
 DEPENDABOT = re.compile(r"dependabot/.+")
 OPENED = "Opened by the FlowAxis flow."
+READY = " It is a draft: mark it as ready for review to run the checks that wait for that, then merge it."
+NO_DRAFTS = "Draft pull requests are not supported"
 HINT = ". Give the GitHub App of the flow the permission Pull requests write and accept the change in its installation"
 
 
@@ -27,8 +29,8 @@ def as_app(*arguments):
 
 
 class Repository:
-    def __init__(self, name, call=api, write_pull=as_app):
-        self.name, self.call, self.write_pull = name, call, write_pull
+    def __init__(self, name, call=api, write_pull=as_app, draft_release=False):
+        self.name, self.call, self.write_pull, self.draft_release = name, call, write_pull, draft_release
 
     def get(self, path, *options):
         return self.call(*options, f"repos/{self.name}/{path}")
@@ -105,13 +107,16 @@ class Repository:
         self.edit_pull(direct["number"], "base", base)
         return done
 
-    def open_pull(self, head, base, title, body):
+    def open_pull(self, head, base, title, body, draft=False):
         try:
             made = json.loads(self.write_pull("-X", "POST", f"repos/{self.name}/pulls", "-f", f"title={title}", "-f", f"head={head}",
-                                              "-f", f"base={base}", "-f", f"body={body}"))
+                                              "-f", f"base={base}", "-f", f"body={body}{READY if draft else ''}",
+                                              *(("-F", "draft=true") if draft else ())))
         except Refused as reason:
+            if draft and NO_DRAFTS in str(reason):  # a private repository on GitHub Free
+                return self.open_pull(head, base, title, body) + ". It is not a draft, because the plan of this repository has none"
             raise Refused(f"{reason}{HINT if 'not accessible' in str(reason) else ''}") from None
-        return f"Opened pull request #{made['number']}, {head} into {base}"
+        return f"Opened {'draft ' if draft else ''}pull request #{made['number']}, {head} into {base}"
 
 
 def advance(event, repository):
@@ -154,7 +159,8 @@ def advance(event, repository):
         tag, latest = "v" + release[1], repository.latest()
         if latest and version(tag) <= latest:
             return f"{head} is not newer than the latest tag, so it has no pull request into main"
-        return repository.open_pull(head, "main", f"release: {tag}", f"{OPENED} The merge creates the tag `{tag}`.")
+        return repository.open_pull(head, "main", f"release: {tag}", f"{OPENED} The merge creates the tag `{tag}`.",
+                                    repository.draft_release)
     title = ((event.get("head_commit") or {}).get("message") or head).strip().splitlines()[0][:120]
     if repository.sandbox(head) is False:
         return repository.open_pull(head, "main", title, f"{OPENED} The sandbox is not active, so there is no release and no tag.")
@@ -165,7 +171,8 @@ def advance(event, repository):
 
 
 def main():
-    line = advance(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()), Repository(os.environ["GITHUB_REPOSITORY"]))
+    repository = Repository(os.environ["GITHUB_REPOSITORY"], draft_release=os.environ.get("DRAFT_RELEASE") == "true")
+    line = advance(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()), repository)
     print(line)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
         stream.write(line + "\n")
