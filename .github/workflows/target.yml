@@ -12,6 +12,10 @@ on:
       config:
         type: string
         default: pipeline.yaml
+      runner:
+        description: Runner of every job, ubuntu-24.04 or ubuntu-24.04-arm. Any other value fails before a job starts
+        type: string
+        default: ubuntu-24.04
     outputs:
       enabled:
         value: ${{ jobs.target.outputs.enabled }}
@@ -50,7 +54,7 @@ permissions:
   contents: read
 jobs:
   target:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ contains(fromJSON('["ubuntu-24.04", "ubuntu-24.04-arm"]'), inputs.runner) && inputs.runner || '' }}
     timeout-minutes: 5
     outputs:
       enabled: ${{ steps.target.outputs.enabled }}

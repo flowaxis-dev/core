@@ -1,0 +1,16 @@
+name: Scratch ARM
+on: {push: {branches: [test/runner-arm]}}
+permissions: {contents: read}
+jobs:
+  main:
+    uses: ./.github/workflows/main.yml
+    with: {runner: ubuntu-24.04-arm}
+  release:
+    uses: ./.github/workflows/release.yml
+    with: {runner: ubuntu-24.04-arm}
+  target:
+    uses: ./.github/workflows/target.yml
+    with: {runner: ubuntu-24.04-arm, action: terraform, config: examples/delivery/pipeline.yaml}
+  invalid:
+    uses: ./.github/workflows/target.yml
+    with: {runner: self-hosted, action: terraform, config: examples/delivery/pipeline.yaml}

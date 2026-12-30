@@ -9,18 +9,22 @@ on:
       fixture:
         type: string
         default: ''
+      runner:
+        description: Runner of every job, ubuntu-24.04 or ubuntu-24.04-arm. Any other value fails before a job starts
+        type: string
+        default: ubuntu-24.04
 permissions:
   contents: read
   pull-requests: read
 concurrency:
-  group: feature-${{ github.repository }}-${{ github.ref }}-${{ inputs.fixture }}
+  group: feature-${{ github.repository }}-${{ github.ref }}-${{ inputs.fixture }}-${{ inputs.runner }}
   cancel-in-progress: true
 env:
   ROOT: ${{ inputs.fixture && format('src/{0}', inputs.fixture) || 'src' }}
   SOURCE_BRANCH: ${{ github.head_ref || github.ref_name }}
 jobs:
   source:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ contains(fromJSON('["ubuntu-24.04", "ubuntu-24.04-arm"]'), inputs.runner) && inputs.runner || '' }}
     timeout-minutes: 12
     outputs:
       language: ${{ steps.contract.outputs.language }}
@@ -90,7 +94,7 @@ jobs:
           python3 -m tools.feature "../$ROOT"
   build:
     needs: source
-    runs-on: ubuntu-24.04
+    runs-on: ${{ contains(fromJSON('["ubuntu-24.04", "ubuntu-24.04-arm"]'), inputs.runner) && inputs.runner || '' }}
     timeout-minutes: 12
     outputs:
       digest: ${{ steps.verify.outputs.digest }}
@@ -193,7 +197,7 @@ jobs:
           overwrite: false
   test:
     needs: source
-    runs-on: ubuntu-24.04
+    runs-on: ${{ contains(fromJSON('["ubuntu-24.04", "ubuntu-24.04-arm"]'), inputs.runner) && inputs.runner || '' }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -224,7 +228,7 @@ jobs:
         if: needs.source.outputs.language == 'go'
         with:
           path: ~/.cache/go-build
-          key: go-test-${{ runner.os }}-1.27.5-${{ hashFiles(format('{0}/**/go.mod', env.ROOT), format('{0}/**/go.sum', env.ROOT)) }}
+          key: go-test-${{ runner.os }}-${{ runner.arch }}-1.27.5-${{ hashFiles(format('{0}/**/go.mod', env.ROOT), format('{0}/**/go.sum', env.ROOT)) }}
       - name: Run native tests or cross-build
         if: needs.source.outputs.language == 'go'
         env:
@@ -266,7 +270,7 @@ jobs:
   docker:
     needs: source
     if: needs.source.outputs.kind == 'oci'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ contains(fromJSON('["ubuntu-24.04", "ubuntu-24.04-arm"]'), inputs.runner) && inputs.runner || '' }}
     timeout-minutes: 12
     outputs:
       digest: ${{ steps.image.outputs.digest }}
@@ -304,7 +308,7 @@ jobs:
   validate:
     needs: [source, build, test, docker]
     if: always() && !cancelled()
-    runs-on: ubuntu-24.04
+    runs-on: ${{ contains(fromJSON('["ubuntu-24.04", "ubuntu-24.04-arm"]'), inputs.runner) && inputs.runner || '' }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -364,7 +368,7 @@ jobs:
       evidence: ${{ steps.evidence.outputs.record }}
     needs: [source, build, test, docker, validate]
     if: always() && !cancelled()
-    runs-on: ubuntu-24.04
+    runs-on: ${{ contains(fromJSON('["ubuntu-24.04", "ubuntu-24.04-arm"]'), inputs.runner) && inputs.runner || '' }}
     timeout-minutes: 12
     steps:
       - name: Require completed validation
