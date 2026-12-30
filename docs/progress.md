@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## Draft release pull request
+
+`flow.yml` has the input `draft-release`, `false` by default. With `true`, the pull request from `release/X.Y.Z` into `main` opens as a draft, so a private consumer can run its checks once, when a person marks it as ready, instead of at every merge into the release. No permission changed, and the flow still never merges, enables auto-merge or marks a pull request as ready. Where GitHub refuses drafts, it opens a normal pull request. Verified by unit tests with a simulated GitHub. Not verified on GitHub yet: the first draft, the checks after the click and the refusal of a private repository on GitHub Free. The required check of the caller must fail in a draft and not be skipped. See [draft release](../README.md#draft-release).
+
 ## Required check and auto-merge
 
 At the owner's request, the 14 public repositories now require `flowaxis-merge` on `main` and `release/*`, accept only merge commits, allow auto-merge and delete the working branch after the merge. The settings were read back from GitHub in all 14. This change only corrects the documents that still called the check advisory. See [the branch rules](governance.md#branch-rules). Verified later: core pull requests 40 and 41 entered by auto-merge that the owner enabled, and the tag and the Release `v2.5.1` followed.

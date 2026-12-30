@@ -3,6 +3,8 @@
 # release/X.Y.Z opens the one into main, and the merge into main creates the tag vX.Y.Z and its GitHub Release.
 # Only the push that creates a working branch runs the job. A branch created without commits, or used again after its
 # pull request was merged, needs a pull request opened by hand, or `every-push: true` under `with` below.
+# With `draft-release: true` under `with`, the pull request of a release opens as a draft. Change your checks first, as the
+# README of core says, or they do not start when a person marks it as ready.
 # Needs a GitHub App: the variable FLOW_APP_CLIENT_ID and the secret FLOW_APP_PRIVATE_KEY. See the README of core.
 name: Release flow
 on:
@@ -17,7 +19,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
-    uses: flowaxis-dev/core/.github/workflows/flow.yml@v3.0.0
+    uses: flowaxis-dev/core/.github/workflows/flow.yml@v3.1.0
     with:
       app-client-id: ${{ vars.FLOW_APP_CLIENT_ID }}
     secrets:
