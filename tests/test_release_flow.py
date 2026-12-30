@@ -24,6 +24,7 @@ class GitHub:
     def __init__(self, tags=(), **branches):
         self.branches = {"main": {0}, **{name.replace("__", "/").replace("_", "."): set(commits) for name, commits in branches.items()}}
         self.tags, self.pulls, self.refuse, self.pipeline = list(tags), [], "", None
+        self.draft_release, self.drafts = False, True
 
     def app(self, *arguments):
         """A request with the token of the GitHub App."""
@@ -49,6 +50,11 @@ class GitHub:
                     raise Refused("A pull request already exists")
                 pull.update(fields)
                 return "{}"
+            if "draft" in fields:
+                # Only -F sends a boolean. With -f GitHub would receive text.
+                assert arguments[arguments.index("draft=true") - 1] == "-F", arguments
+                if not self.drafts:
+                    raise Refused("GitHub refused the request: gh: Draft pull requests are not supported in this repository. (HTTP 422)")
             self.pulls.append(fields)
             return json.dumps({"number": len(self.pulls)})
         if path.startswith("compare/"):
@@ -70,7 +76,8 @@ class GitHub:
         return "".join(f"refs/{'tags' if path.endswith('tags/v') else 'heads'}/{name}\n" for name in names)
 
     def push(self, branch, message="feat: add price\n\nmore", **changes):
-        return advance({"ref": "refs/heads/" + branch, "head_commit": {"message": message}, **changes}, Repository("acme/api", self, self.app))
+        return advance({"ref": "refs/heads/" + branch, "head_commit": {"message": message}, **changes},
+                       Repository("acme/api", self, self.app, self.draft_release))
 
     def open(self, branch, repo=1, user="someone"):
         """A person opens a pull request into main."""
@@ -99,6 +106,32 @@ class FlowTests(unittest.TestCase):
         github.branches["feature/next"] = {0, 1, 2}
         github.push("feature/next")
         self.assertEqual(github.routes()[-1][:2], ("feature/next", "release/1.3.0"))
+
+    def test_only_the_release_opens_as_a_draft_and_only_when_asked(self):
+        for asked in (False, True):
+            github = GitHub(["v1.1.0"], feature__x={0, 1})
+            github.draft_release = asked
+            github.push("feature/x")
+            github.branches["release/1.2.0"] |= {1}
+            self.assertEqual(github.push("release/1.2.0"), f"Opened {'draft ' if asked else ''}pull request #2, release/1.2.0 into main")
+            self.assertEqual([p.get("draft") for p in github.pulls], [None, "true" if asked else None])
+            self.assertEqual("mark it as ready for review" in github.pulls[1]["body"], asked)
+            # A draft is open, so the next merge into the release opens no second one and leaves its state to the person.
+            self.assertIn("already has pull request #2 into main", github.push("release/1.2.0"))
+            self.assertEqual(len(github.pulls), 2)
+
+    def test_a_plan_without_drafts_still_gets_the_pull_request(self):
+        github = GitHub(["v1.1.0"], release__1_2_0={0, 1})
+        github.draft_release, github.drafts = True, False
+        self.assertEqual(github.push("release/1.2.0"), "Opened pull request #1, release/1.2.0 into main. "
+                                                       "It is not a draft, because the plan of this repository has none")
+        self.assertEqual((len(github.pulls), "draft" in github.pulls[0], "draft" in github.pulls[0]["body"]), (1, False, False))
+        # Any other refusal is still an error.
+        github = GitHub(["v1.1.0"], release__1_2_0={0, 1})
+        github.draft_release, github.refuse = True, "GitHub refused the request: gh: Validation Failed (HTTP 422)"
+        with self.assertRaisesRegex(Refused, "Validation Failed"):
+            github.push("release/1.2.0")
+        self.assertEqual(github.pulls, [])
 
     def test_the_version_of_a_new_release(self):
         for tags, branch, expected in (([], "feature/x", "0.1.0"), ([], "fix/x", "0.1.0"), (["v1.1.0"], "fix/x", "1.1.1"), (["v1.1.0"], "fix", "1.1.1"),
@@ -160,6 +193,18 @@ class FlowTests(unittest.TestCase):
             with patch.dict(os.environ, {"GH_TOKEN": "run", "APP_TOKEN": "app"}, clear=True):
                 release_flow.as_app("x")
             call.assert_called_once_with("x", token="app")
+
+    def test_the_environment_asks_for_the_draft(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "event").write_text("{}")
+            for value, expected in (({}, False), ({"DRAFT_RELEASE": "false"}, False), ({"DRAFT_RELEASE": ""}, False), ({"DRAFT_RELEASE": "true"}, True)):
+                env = {"GITHUB_REPOSITORY": "x/y", "GITHUB_EVENT_PATH": str(tmp / "event"), "GITHUB_STEP_SUMMARY": str(tmp / "summary"), **value}
+                with patch.dict(os.environ, env), patch.object(release_flow, "advance", return_value="done") as call, patch("builtins.print"):
+                    if not value:
+                        os.environ.pop("DRAFT_RELEASE", None)
+                    release_flow.main()
+                self.assertIs(call.call_args[0][1].draft_release, expected)
 
     def test_command_line(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -314,6 +359,8 @@ class WorkflowTests(unittest.TestCase):
     def test_only_the_push_that_can_open_a_pull_request_starts_a_runner(self):
         self.assertEqual(self.flow[True]["workflow_call"]["inputs"]["every-push"], {
             "description": self.flow[True]["workflow_call"]["inputs"]["every-push"]["description"], "type": "boolean", "default": False})
+        draft = self.flow[True]["workflow_call"]["inputs"]["draft-release"]
+        self.assertEqual((draft["type"], draft["default"]), ("boolean", False))
         condition = " ".join(self.flow["jobs"]["pull-request"]["if"].split())
         push, pull = condition.split(" || (github.event_name == 'pull_request'")
         self.assertEqual(push, "(github.event_name == 'push' && !github.event.deleted && (inputs.every-push || "
@@ -335,7 +382,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(token["with"], {"client-id": "${{ inputs.app-client-id }}", "private-key": "${{ secrets.FLOW_APP_PRIVATE_KEY }}",
                                          "permission-contents": "read", "permission-pull-requests": "write"})
         self.assertEqual(refused["if"], "failure() && steps.app.outcome == 'failure'")
-        self.assertEqual(run["env"], {"GH_TOKEN": "${{ github.token }}", "APP_TOKEN": "${{ steps.app.outputs.token }}"})
+        self.assertEqual(run["env"], {"GH_TOKEN": "${{ github.token }}", "APP_TOKEN": "${{ steps.app.outputs.token }}",
+                                      "DRAFT_RELEASE": "${{ inputs.draft-release }}"})
         # The tag must not stop because of the App, so neither value is required by the call.
         call = self.flow[True]["workflow_call"]
         self.assertEqual((call["inputs"]["app-client-id"]["default"], call["secrets"]["FLOW_APP_PRIVATE_KEY"]["required"]), ("", False))

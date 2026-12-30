@@ -15,6 +15,12 @@ on:
           branch runs, because a private repository pays one minute for each run that finds its pull request open
         type: boolean
         default: false
+      draft-release:
+        description: >-
+          True opens the pull request of a release into main as a draft, so the checks of the caller can wait until a person
+          marks it as ready for review. The flow never marks it. Where the plan of the repository has no drafts, it opens as usual
+        type: boolean
+        default: false
       app-client-id:
         description: Client ID of the GitHub App that opens the pull requests. Without it the pull-request job fails
         type: string
@@ -90,6 +96,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           APP_TOKEN: ${{ steps.app.outputs.token }}
+          DRAFT_RELEASE: ${{ inputs.draft-release }}
         run: python -B tools/release_flow.py
   tag:
     if: github.event_name == 'pull_request' && github.event.pull_request.merged == true && github.base_ref == 'main' && startsWith(github.head_ref, 'release/')

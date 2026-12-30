@@ -1,5 +1,9 @@
 # Engineering checkpoint
 
+## Draft release pull request
+
+`flow.yml` has the input `draft-release`, `false` by default. With `true`, the pull request from `release/X.Y.Z` into `main` opens as a draft, so a private consumer can run its checks once, when a person marks it as ready, instead of at every merge into the release. No permission changed, and the flow still never merges, enables auto-merge or marks a pull request as ready. Where GitHub refuses drafts, it opens a normal pull request. Verified by unit tests with a simulated GitHub. Not verified on GitHub yet: the first draft, the checks after the click and the refusal of a private repository on GitHub Free. The required check of the caller must fail in a draft and not be skipped. See [draft release](../README.md#draft-release).
+
 ## Choice of the runner
 
 The reusable workflows take `runner`, `ubuntu-24.04` by default or `ubuntu-24.04-arm`. The list is closed, because a free label could send a job with credentials to a self-hosted machine. A run with `self-hosted` failed without starting that job. Library checks now run Feature, except the Lambda fixture that hands over its ZIP, and Review on both. The Release and Main simulations ran on ARM once, from a temporary branch. `custody.yml` stays on x86-64, because its reviewed commit has a lock without ARM. Nothing ran against AWS. See [the runners](runners.md).
